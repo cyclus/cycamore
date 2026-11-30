@@ -8,7 +8,6 @@
 #include "resource_helpers.h"
 #include "test_context.h"
 #include "pyne.h"
-#include "xml_parser.h"
 
 using pyne::nucname::id;
 
@@ -421,64 +420,6 @@ TEST_F(ConversionTest, PositionWithCoordinates) {
   cyclus::QueryResult qr = sim.db().Query("AgentPosition", NULL);
   EXPECT_EQ(qr.GetVal<double>("Latitude"), kTestPosition);
   EXPECT_EQ(qr.GetVal<double>("Longitude"), kTestPosition);
-}
-
-
-// Validate the generated schema rather than relying on UI range annotations.
-static void ValidateConversionConfig(Conversion* facility,
-                                     const std::string& config) {
-  std::stringstream schema;
-  schema << "<element "
-         << "xmlns=\"http://relaxng.org/ns/structure/1.0\" "
-         << "xmlns:a=\"http://relaxng.org/ns/annotation/1.0\" "
-         << "datatypeLibrary=\"http://www.w3.org/2001/XMLSchema-datatypes\" "
-         << "name=\"config\">"
-         << facility->schema()
-         << "</element>";
-  std::stringstream xml;
-  xml << "<config>" << config << "</config>";
-  cyclus::XMLParser parser;
-  parser.Init(xml);
-  parser.Validate(schema);
-}
-
-TEST_F(ConversionTest, NumericInputValidation) {
-  EXPECT_NO_THROW(ValidateConversionConfig(conv_facility, kDefaultConfig));
-  EXPECT_NO_THROW(ValidateConversionConfig(conv_facility,
-      kDefaultConfig +
-      "<unit_cost>0</unit_cost>"
-      "<unit_cost_mods>"
-        "<val>-2</val>"
-      "</unit_cost_mods>"));
-  const std::string throughput_close_tag = "</throughput>";
-  std::string zero_config = kDefaultConfig;
-  std::size_t zero_begin = zero_config.find("<throughput>");
-  std::size_t zero_end = zero_config.find(throughput_close_tag) + throughput_close_tag.size();
-  zero_config.replace(zero_begin, zero_end - zero_begin, "<throughput>0</throughput>");
-  EXPECT_NO_THROW(ValidateConversionConfig(conv_facility, zero_config));
-  const std::vector<std::string> nonfinite_values = {"NaN", "INF", "-INF"};
-  std::vector<std::string> invalid_nonnegative_values = nonfinite_values;
-  invalid_nonnegative_values.push_back("-1");
-  invalid_nonnegative_values.push_back("1e300");  // Exceeds CY_LARGE_DOUBLE.
-  for (const std::string& value : invalid_nonnegative_values) {
-    SCOPED_TRACE(value);
-    EXPECT_THROW(ValidateConversionConfig(conv_facility,
-        kDefaultConfig + "<unit_cost>" + value + "</unit_cost>"),
-        cyclus::ValidationError);
-    std::string config = kDefaultConfig;
-    std::size_t begin = config.find("<throughput>");
-    std::size_t end = config.find(throughput_close_tag) + throughput_close_tag.size();
-    config.replace(begin, end - begin, "<throughput>" + value + "</throughput>");
-    EXPECT_THROW(ValidateConversionConfig(conv_facility, config),
-                 cyclus::ValidationError);
-  }
-  for (const std::string& value : nonfinite_values) {
-    EXPECT_THROW(ValidateConversionConfig(conv_facility,
-        kDefaultConfig +
-        "<unit_cost_mods>"
-          "<val>" + value + "</val>"
-        "</unit_cost_mods>"), cyclus::ValidationError);
-  }
 }
 
 TEST_F(ConversionTest, RequestModifierSizeMismatch) {

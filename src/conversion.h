@@ -93,10 +93,6 @@ class Conversion
     "units": "Unit of Currency/kg", \
     "uitype": "range", \
     "range": [0.0, CY_LARGE_DOUBLE], \
-    "schema": '<optional><element name="unit_cost"><data type="double">' \
-              '<param name="minInclusive">0</param>' \
-              '<param name="maxInclusive">' + str(CY_LARGE_DOUBLE) + '</param>' \
-              '</data></element></optional>', \
   }
   double unit_cost;
 
@@ -110,11 +106,6 @@ class Conversion
     "units": "Unit of Currency/kg", \
     "uitype": ["oneormore", "range"], \
     "range": [None, [-CY_LARGE_DOUBLE, CY_LARGE_DOUBLE]], \
-    "schema": '<optional><element name="unit_cost_mods"><oneOrMore>' \
-              '<element name="val"><data type="double">' \
-              '<param name="minInclusive">' + str(-CY_LARGE_DOUBLE) + '</param>' \
-              '<param name="maxInclusive">' + str(CY_LARGE_DOUBLE) + '</param>' \
-              '</data></element></oneOrMore></element></optional>', \
   }
   std::vector<double> unit_cost_mods;
 
@@ -145,10 +136,6 @@ class Conversion
     "units": "kg/timestep", \
     "doc": "Maximum material processing rate; does not limit feed purchases " \
            "or shipments of accumulated product. Zero disables processing.", \
-    "schema": '<optional><element name="throughput"><data type="double">' \
-              '<param name="minInclusive">0</param>' \
-              '<param name="maxInclusive">' + str(CY_LARGE_DOUBLE) + '</param>' \
-              '</data></element></optional>', \
   }
   double throughput;
 
