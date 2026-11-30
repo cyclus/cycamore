@@ -241,10 +241,6 @@ class Storage
     "units": "Unit of Currency/Unit of Production", \
     "uitype": "range", \
     "range": [0.0, CY_LARGE_DOUBLE], \
-    "schema": '<optional><element name="unit_cost"><data type="double">' \
-              '<param name="minInclusive">0</param>' \
-              '<param name="maxInclusive">' + str(CY_LARGE_DOUBLE) + '</param>' \
-              '</data></element></optional>', \
   }
   double unit_cost;
 
