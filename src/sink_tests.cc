@@ -6,7 +6,6 @@
 #include "agent_tests.h"
 #include "resource_helpers.h"
 #include "infile_tree.h"
-#include "xml_parser.h"
 
 #include "sink_tests.h"
 

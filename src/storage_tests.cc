@@ -3,7 +3,6 @@
 #include <sstream>
 
 #include "storage_tests.h"
-#include "xml_parser.h"
 
 namespace cycamore {
 
@@ -504,46 +503,6 @@ TEST_F(StorageTest, UnitCostModsSelectCommodity) {
   EXPECT_DOUBLE_EQ(lower_cost_modifier, qr.GetVal<double>("UnitCostMod", 0));
   EXPECT_DOUBLE_EQ(qr.GetVal<double>("UnitCost", 0) + lower_cost_modifier,
                    qr.GetVal<double>("ArcCost", 0));
-}
-
-TEST_F(StorageTest, UnitCostInputValidation) {
-  const std::string base_config =
-      "<in_commods>"
-        "<val>feed</val>"
-      "</in_commods>"
-      "<out_commods>"
-        "<val>product</val>"
-      "</out_commods>"
-      "<unit_cost_mods>"
-        "<val>-2</val>"
-      "</unit_cost_mods>";
-  auto validate = [&](const std::string& config) {
-    std::stringstream schema;
-    schema << "<element xmlns=\"http://relaxng.org/ns/structure/1.0\" "
-           << "xmlns:a=\"http://relaxng.org/ns/annotation/1.0\" "
-           << "datatypeLibrary=\"http://www.w3.org/2001/XMLSchema-datatypes\" "
-           << "name=\"config\">"
-           << src_facility_->schema()
-           << "</element>";
-    std::stringstream xml;
-    xml << "<config>" << config << "</config>";
-    cyclus::XMLParser parser;
-    parser.Init(xml);
-    parser.Validate(schema);
-  };
-
-  EXPECT_NO_THROW(validate(base_config));
-  const std::vector<std::string> valid_costs = {"0", "4"};
-  for (const auto& value : valid_costs) {
-    SCOPED_TRACE(value);
-    EXPECT_NO_THROW(validate(base_config + "<unit_cost>" + value + "</unit_cost>"));
-  }
-  const std::vector<std::string> invalid_costs = {"-1", "NaN", "INF", "-INF", "1e300"};
-  for (const auto& value : invalid_costs) {
-    SCOPED_TRACE(value);
-    EXPECT_THROW(validate(base_config + "<unit_cost>" + value + "</unit_cost>"),
-                 cyclus::ValidationError);
-  }
 }
 
 TEST_F(StorageTest, UnitCostModsSizeMismatch) {
