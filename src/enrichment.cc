@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <vector>
 
@@ -64,7 +65,8 @@ void Enrichment::Build(cyclus::Agent* parent) {
       cyclus::CompMap comp;
       comp[kU235] = tails_assay;
       comp[kU238] = 1 - tails_assay;
-      tails.Push(Material::Create(this, initial_tails, cyclus::Composition::CreateFromAtom(comp)));
+      tails.Push(Material::Create(
+          this, initial_tails, cyclus::Composition::CreateFromMass(comp)));
     }
 
   LOG(cyclus::LEV_DEBUG2, "EnrFac") << "Enrichment "
@@ -164,34 +166,26 @@ std::set<cyclus::BidPortfolio<Material>::Ptr> Enrichment::GetMatlBids(
 
   RecordTimeSeries<double>("supply" + tails_commod, this, tails.quantity());
   RecordTimeSeries<double>("supply" + product_commod, this, inventory.quantity());
-  if ((out_requests.count(tails_commod) > 0) && (tails.quantity() > 0)) {
-    BidPortfolio<Material>::Ptr tails_port(new BidPortfolio<Material>());
-
-    std::vector<Request<Material>*>& tails_requests =
-        out_requests[tails_commod];
-    std::vector<Request<Material>*>::iterator it;
-    for (it = tails_requests.begin(); it != tails_requests.end(); ++it) {
-      // offer bids for all tails material, keeping discrete quantities
-      // to preserve possible variation in composition
-      MatVec mats = tails.PopN(tails.count());
-      tails.Push(mats);
-      for (int k = 0; k < mats.size(); k++) {
-        Material::Ptr m = mats[k];
-        Request<Material>* req = *it;
-        tails_port->AddBid(req, m, this, false, 0.0);
+  if (out_requests.count(tails_commod) > 0 && !tails.empty()) {
+    MatVec lots = tails.PopN(tails.count());
+    tails.Push(lots);
+    // Each lot has its own limit because its composition is quoted separately.
+    for (const Material::Ptr& lot : lots) {
+      if (lot->quantity() <= cyclus::eps_rsrc()) {
+        continue;
       }
+      BidPortfolio<Material>::Ptr port(new BidPortfolio<Material>());
+      for (Request<Material>* req : out_requests.at(tails_commod)) {
+        port->AddBid(req, lot, this, false, 0.0);
+      }
+      port->AddConstraint(CapacityConstraint<Material>(lot->quantity()));
+      ports.insert(port);
     }
-    // overbidding (bidding on every offer)
-    // add an overall capacity constraint
-    CapacityConstraint<Material> tails_constraint(tails.quantity());
-    tails_port->AddConstraint(tails_constraint);
-    LOG(cyclus::LEV_INFO5, "EnrFac") << prototype()
-                                     << " adding tails capacity constraint of "
-                                     << tails.capacity();
-    ports.insert(tails_port);
   }
 
-  if ((out_requests.count(product_commod) > 0) && (inventory.quantity() > 0)) {
+  // A zero SWU budget idles production while still allowing tails trades.
+  if (out_requests.count(product_commod) > 0 && inventory.quantity() > 0 &&
+      swu_capacity > 0.0) {
     BidPortfolio<Material>::Ptr commod_port(new BidPortfolio<Material>());
     Material::Ptr feed = inventory.Peek();
     double feed_assay = cyclus::toolkit::UraniumAssayMass(feed);
@@ -237,9 +231,8 @@ std::set<cyclus::BidPortfolio<Material>::Ptr> Enrichment::GetMatlBids(
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 bool Enrichment::ValidReq(const Material::Ptr mat) {
   cyclus::toolkit::MatQuery q(mat);
-  double u235 = q.atom_frac(kU235);
-  double u238 = q.atom_frac(kU238);
-  return (u238 > 0 && u235 / (u235 + u238) > tails_assay);
+  return q.mass_frac(kU238) > 0.0 &&
+         cyclus::toolkit::UraniumAssayMass(mat) > tails_assay;
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -247,44 +240,94 @@ void Enrichment::GetMatlTrades(
     const std::vector<cyclus::Trade<Material> >& trades,
     std::vector<std::pair<cyclus::Trade<Material>,
                           Material::Ptr> >& responses) {
-  using cyclus::Trade;
+  using cyclus::toolkit::Assays;
+  using cyclus::toolkit::MatVec;
+  using cyclus::toolkit::UraniumAssayMass;
 
   intra_timestep_swu_ = 0;
   intra_timestep_feed_ = 0;
 
-  std::vector<Trade<Material>>::const_iterator it;
-  for (it = trades.begin(); it != trades.end(); ++it) {
-    double qty = it->amt;
-    std::string commod_type = it->bid->request()->commodity();
-    Material::Ptr response;
-    // Figure out whether material is tails or enriched,
-    // if tails then make transfer of material
-    if (commod_type == tails_commod) {
-      LOG(cyclus::LEV_INFO5, "EnrFac")
-          << prototype() << " just received an order"
-          << " for " << it->amt << " of " << tails_commod;
-      double pop_qty = std::min(qty, tails.quantity());
-      response = tails.Pop(pop_qty, cyclus::eps_rsrc());
+  // Check the combined awards before extracting any material from the buffers.
+  const bool has_feed = !inventory.empty();
+  Material::Ptr feed = has_feed ? inventory.Peek() : Material::Ptr();
+  const double feed_assay = feed ? UraniumAssayMass(feed) : 0.0;
+  const double feed_fraction =
+      feed ? cyclus::toolkit::UraniumQty(feed) / feed->quantity() : 0.0;
+  NatUConverter feed_converter(feed_assay, tails_assay, feed_fraction);
+  double swu_used = 0.0;
+  double feed_used = 0.0;
+  std::map<Material::Ptr, double> tails_used;
+  for (const auto& trade : trades) {
+    Material::Ptr offer = trade.bid->offer();
+    if (trade.request->commodity() == tails_commod) {
+      tails_used[offer] += trade.amt;
     } else {
-      LOG(cyclus::LEV_INFO5, "EnrFac")
-          << prototype() << " just received an order"
-          << " for " << it->amt << " of " << product_commod;
-      response = Enrich_(it->bid->offer(), qty);
+      if (!has_feed) {
+        throw cyclus::ValueError(Agent::InformErrorMsg("has no feed inventory."));
+      }
+      double product_assay = UraniumAssayMass(offer);
+      Assays assays(feed_assay, product_assay, tails_assay);
+      swu_used += cyclus::toolkit::SwuRequired(trade.amt, assays);
+      feed_used += feed_converter.RequiredFeed(trade.amt, product_assay);
     }
-    responses.push_back(std::make_pair(*it, response));
+  }
+  if (cyclus::IsNegative(current_swu_capacity - swu_used)) {
+    throw cyclus::ValueError(Agent::InformErrorMsg(
+        "is being asked to provide more than its SWU capacity."));
+  }
+  if (feed_used > inventory.quantity() + cyclus::eps_rsrc()) {
+    throw cyclus::ValueError(Agent::InformErrorMsg(
+        "is being asked to consume more than its feed inventory."));
   }
 
-  if (cyclus::IsNegative(tails.quantity())) {
-    std::stringstream ss;
-    ss << "is being asked to provide more than its current inventory.";
-    throw cyclus::ValueError(Agent::InformErrorMsg(ss.str()));
-  }
-  if (cyclus::IsNegative(current_swu_capacity)) {
-    throw cyclus::ValueError("EnrFac " + prototype() +
-                             " is being asked to provide more than" +
-                             " its SWU capacity.");
+  MatVec lots;
+  if (!tails_used.empty()) {
+    // ExtractQty changes the lot's mass, so detach the lots from ResBuf first.
+    lots = tails.PopN(tails.count());
+    std::size_t valid_lots = 0;
+    for (const Material::Ptr& lot : lots) {
+      auto used = tails_used.find(lot);
+      if (used != tails_used.end() &&
+          used->second <= lot->quantity() + cyclus::eps_rsrc()) {
+        ++valid_lots;
+      }
+    }
+    if (valid_lots != tails_used.size()) {
+      tails.Push(lots);
+      throw cyclus::ValueError(Agent::InformErrorMsg(
+          "received a tails award for an unavailable lot or quantity."));
+    }
   }
 
+  auto restore_tails = [&]() {
+    if (lots.empty()) {
+      return;
+    }
+    // Keep existing remainders ahead of any tails generated by this exchange.
+    MatVec new_tails = tails.PopN(tails.count());
+    for (const Material::Ptr& lot : lots) {
+      if (lot->quantity() > 0.0) {
+        tails.Push(lot);
+      }
+    }
+    tails.Push(new_tails);
+  };
+  try {
+    for (const auto& trade : trades) {
+      Material::Ptr offer = trade.bid->offer();
+      Material::Ptr response;
+      if (trade.request->commodity() == tails_commod) {
+        response = offer->ExtractQty(std::min(trade.amt, offer->quantity()));
+      } else {
+        response = Enrich_(offer, trade.amt);
+      }
+      responses.push_back(std::make_pair(trade, response));
+    }
+  } catch (...) {
+    restore_tails();
+    throw;
+  }
+  restore_tails();
 }
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 void Enrichment::AddMat_(Material::Ptr mat) {

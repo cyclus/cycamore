@@ -219,10 +219,8 @@ class Enrichment
     cyclus::Material::Ptr> >& responses);
   // ---
 
-  ///  @brief Determines if a particular material is a valid request to respond
-  ///  to.  Valid requests must contain U235 and U238 and must have a relative
-  ///  U235-to-U238 ratio less than this facility's tails_assay().
-  ///  @return true if the above description is met by the material
+  /// A valid product request contains U-235 and U-238 and has a uranium
+  /// mass assay above the configured tails assay.
   bool ValidReq(const cyclus::Material::Ptr mat);
 
    inline void SetMaxInventorySize(double size) {
@@ -303,7 +301,7 @@ class Enrichment
     "uilabel": "Tails Assay",                             \
     "uitype": "range",                               \
     "range": [0.0, 0.003],                              \
-    "doc": "tails assay from the enrichment process",       \
+    "doc": "U235 mass fraction of U235 plus U238 in enrichment tails",       \
   }
   double tails_assay;
 
@@ -389,8 +387,8 @@ class Enrichment
     "uilabel": "SWU Capacity",                                         \
     "uitype": "range",                                                  \
     "range": [0.0, CY_LARGE_DOUBLE],                                               \
-    "doc": "separative work unit (SWU) capacity of enrichment "		\
-           "facility (kgSWU/timestep) "                                     \
+    "doc": "separative work unit (SWU) capacity of enrichment " \
+           "facility (kgSWU/timestep). Zero idles enrichment."                                     \
   }
   double swu_capacity;
 
