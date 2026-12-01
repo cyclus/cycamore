@@ -6,6 +6,7 @@ Since last release
 ======================
 
 **Added:**
+* Added cyclus v2.0 DRE changes plus tests to Enrichment (#713)
 * Added tests for Conversion Facility (#658)
 * Added Conversion Facility (#657)
 * Replaced manual matl_buy/sell_policy code in storage with code injection (#639)
