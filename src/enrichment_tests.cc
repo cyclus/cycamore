@@ -19,33 +19,40 @@ using pyne::nucname::id;
 
 namespace cycamore {
 
+namespace {
+constexpr cyclus::Nuc kU235 = 922350000;
+constexpr cyclus::Nuc kU238 = 922380000;
+constexpr cyclus::Nuc kPu239 = 94239;  // ZAID form used by the converter test.
+constexpr cyclus::Nuc kO16 = 80160000;
+}  // namespace
+
 Composition::Ptr c_nou235() {
   CompMap m;
-  m[922380000] = 1.0;
+  m[kU238] = 1.0;
   return Composition::CreateFromMass(m);
 };
 Composition::Ptr c_natu1() {
   CompMap m;
-  m[922350000] = 0.007;
-  m[922380000] = 0.993;
+  m[kU235] = 0.007;
+  m[kU238] = 0.993;
   return Composition::CreateFromMass(m);
 };
 Composition::Ptr c_natu2() {
   CompMap m;
-  m[922350000] = 0.01;
-  m[922380000] = 0.99;
+  m[kU235] = 0.01;
+  m[kU238] = 0.99;
   return Composition::CreateFromMass(m);
 };
 Composition::Ptr c_leu() {
   CompMap m;
-  m[922350000] = 0.04;
-  m[922380000] = 0.96;
+  m[kU235] = 0.04;
+  m[kU238] = 0.96;
   return Composition::CreateFromMass(m);
 };
 Composition::Ptr c_heu() {
   CompMap m;
-  m[922350000] = 0.20;
-  m[922380000] = 0.80;
+  m[kU235] = 0.20;
+  m[kU238] = 0.80;
   return Composition::CreateFromMass(m);
 };
 
@@ -504,8 +511,8 @@ void EnrichmentTest::InitParameters() {
   feed_assay = 0.0072;
 
   CompMap v;
-  v[922350000] = feed_assay;
-  v[922380000] = 1 - feed_assay;
+  v[kU235] = feed_assay;
+  v[kU238] = 1 - feed_assay;
   recipe = cyclus::Composition::CreateFromMass(v);
   ctx->AddRecipe(feed_recipe, recipe);
 
@@ -589,21 +596,21 @@ TEST_F(EnrichmentTest, ValidReq) {
   double qty = 4.5;  // some magic number
 
   CompMap v1;
-  v1[922350000] = 1;
+  v1[kU235] = 1;
   Material::Ptr mat = Material::CreateUntracked
     (qty,Composition::CreateFromAtom(v1));
   EXPECT_FALSE(src_facility->ValidReq(mat));  // u238 = 0
 
   CompMap v2;
-  v2[922350000] = tails_assay;
-  v2[922380000] = 1 - tails_assay;
+  v2[kU235] = tails_assay;
+  v2[kU238] = 1 - tails_assay;
   mat = Material::CreateUntracked(qty, Composition::CreateFromAtom(v2));
   // u235 / (u235 + u238) <= tails_assay
   EXPECT_FALSE(src_facility->ValidReq(mat));
 
   CompMap v3;
-  v3[922350000] = 1;
-  v3[922380000] = 1;
+  v3[kU235] = 1;
+  v3[kU238] = 1;
   mat = Material::CreateUntracked(qty, Composition::CreateFromAtom(v3));
   EXPECT_TRUE(src_facility->ValidReq(mat));  // valid
 }
@@ -612,7 +619,6 @@ TEST_F(EnrichmentTest, ValidReq) {
   TEST_F(EnrichmentTest, ConstraintConverters) {
     // Tests the SWU and NatU converters to make sure that amount of
     // feed and SWU required are correct to fulfill the enrichment request.
-  using cyclus::toolkit::MatQuery;
   using cyclus::Composition;
 
   cyclus::Env::SetNucDataPath();
@@ -620,26 +626,23 @@ TEST_F(EnrichmentTest, ValidReq) {
   double qty = 5;  // 5 kg
   double product_assay = 0.05;  // of 5 w/o enriched U
   CompMap v;
-  v[922350000] = product_assay;
-  v[922380000] = 1 - product_assay;
-  v[94239] = 0.5;  // 94239 shouldn't be taken into account
+  v[kU235] = product_assay;
+  v[kU238] = 1 - product_assay;
+  v[kPu239] = 0.5;  // The uranium assay excludes Pu-239.
   Material::Ptr target = Material::CreateUntracked(
       qty, Composition::CreateFromMass(v));
 
-  std::set<cyclus::Nuc> nucs;
-  nucs.insert(922350000);
-  nucs.insert(922380000);
-
-  MatQuery mq(target);
-  double mass_frac = mq.mass_frac(nucs);
-
+  const double feed_uranium_fraction = 0.8;
   SWUConverter swuc(feed_assay, tails_assay);
-  NatUConverter natuc(feed_assay, tails_assay);
+  NatUConverter pure_feed(feed_assay, tails_assay, 1.0);
+  NatUConverter diluted_feed(feed_assay, tails_assay, feed_uranium_fraction);
 
   Material::Ptr offer = DoOffer(target);
 
   EXPECT_NEAR(swuc.convert(target), swuc.convert(offer), 0.001);
-  EXPECT_NEAR(natuc.convert(target) * mass_frac, natuc.convert(offer), 0.001);
+  EXPECT_NEAR(pure_feed.convert(offer) / feed_uranium_fraction,
+              diluted_feed.convert(offer), 0.001);
+  EXPECT_NEAR(diluted_feed.convert(target), diluted_feed.convert(offer), 0.001);
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -658,8 +661,8 @@ TEST_F(EnrichmentTest, Enrich) {
   double qty = 5;  // kg
   double product_assay = 0.05;  // of 5 w/o enriched U
   CompMap v;
-  v[922350000] = product_assay;
-  v[922380000] = 1 - product_assay;
+  v[kU235] = product_assay;
+  v[kU238] = 1 - product_assay;
   // target qty need not be = to request qty
   Material::Ptr target = Material::CreateUntracked(
       qty + 10, Composition::CreateFromMass(v));
@@ -681,8 +684,8 @@ TEST_F(EnrichmentTest, Enrich) {
 
   MatQuery q(response);
   EXPECT_EQ(response->quantity(), qty);
-  EXPECT_EQ(q.mass_frac(922350000), product_assay);
-  EXPECT_EQ(q.mass_frac(922380000), 1 - product_assay);
+  EXPECT_EQ(q.mass_frac(kU235), product_assay);
+  EXPECT_EQ(q.mass_frac(kU238), 1 - product_assay);
 
   // test too much natu request
   DoAddMat(GetMat(natu_req - 1));
@@ -716,8 +719,8 @@ TEST_F(EnrichmentTest, Response) {
   double product_assay = 0.05;  // of 5 w/o enriched U
 
   CompMap v;
-  v[922350000] = product_assay;
-  v[922380000] = 1 - product_assay;
+  v[kU235] = product_assay;
+  v[kU238] = 1 - product_assay;
   // target qty need not be = to request qty
   Material::Ptr target = Material::CreateUntracked(
       qty + 10, cyclus::Composition::CreateFromMass(v));
@@ -749,6 +752,96 @@ TEST_F(EnrichmentTest, Response) {
   responses.clear();
   EXPECT_NO_THROW(src_facility->GetMatlTrades(trades, responses));
   EXPECT_EQ(responses.size(), 2);
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+TEST_F(EnrichmentTest, CostFlow) {
+  const double feed_assay = 0.007;
+  const double product_assay = 0.04;
+  const double tails_assay = 0.003;
+  const double feed_uranium_fraction = 0.5;
+  const double feed_quantity = 20.0;
+  const double initial_feed_quantity = 8.0;
+  const double unit_cost = 3.0;
+  const double unit_cost_mod = 0.25;
+  const double requested_product_quantity = 5.0;
+
+  std::stringstream config;
+  config << "<feed_commod>feed</feed_commod>"
+         << "<feed_recipe>diluted_feed</feed_recipe>"
+         << "<product_commod>product</product_commod>"
+         << "<tails_commod>tails</tails_commod>"
+         << "<tails_assay>" << tails_assay << "</tails_assay>"
+         << "<initial_feed>" << initial_feed_quantity << "</initial_feed>"
+         << "<max_feed_inventory>" << feed_quantity << "</max_feed_inventory>"
+         << "<unit_cost>" << unit_cost << "</unit_cost>"
+         << "<unit_cost_mod>" << unit_cost_mod << "</unit_cost_mod>";
+  cyclus::MockSim sim(cyclus::AgentSpec(":cycamore:Enrichment"), config.str(), 3);
+  CompMap feed;
+  feed[kU235] = feed_assay * feed_uranium_fraction;
+  feed[kU238] = (1.0 - feed_assay) * feed_uranium_fraction;
+  feed[kO16] = 1.0 - feed_uranium_fraction;
+  sim.AddRecipe("diluted_feed", cyclus::Composition::CreateFromMass(feed));
+  sim.AddRecipe("leu", c_leu());
+  sim.AddSource("feed")
+      .recipe("diluted_feed")
+      .capacity(feed_quantity)
+      .lifetime(1)
+      .Finalize();
+  sim.AddSink("product")
+      .recipe("leu")
+      .capacity(requested_product_quantity)
+      .start(1)
+      .lifetime(1)
+      .Finalize();
+  sim.AddSink("tails").start(2).Finalize();
+
+  sim.Run();
+
+  std::vector<Cond> conds(1, Cond("Commodity", "==", std::string("feed")));
+  QueryResult incoming = sim.db().Query("Transactions", &conds);
+  ASSERT_EQ(1, incoming.rows.size());
+  double feed_unit_value = incoming.GetVal<double>("UnitCost");
+  EXPECT_DOUBLE_EQ(cyclus::kDefaultUnitCost, feed_unit_value);
+  Material::Ptr purchased = sim.GetMaterial(incoming.GetVal<int>("ResourceId"));
+  EXPECT_DOUBLE_EQ(feed_quantity - initial_feed_quantity, purchased->quantity());
+  EXPECT_DOUBLE_EQ(unit_cost_mod, incoming.GetVal<double>("UnitCostMod"));
+  EXPECT_NEAR(feed_unit_value + unit_cost_mod -
+                  feed_assay * feed_uranium_fraction,
+              incoming.GetVal<double>("ArcCost"), cyclus::eps());
+
+  cyclus::toolkit::Assays assays(feed_assay, product_assay, tails_assay);
+  double feed_per_kg =
+      cyclus::toolkit::FeedQty(1.0, assays) / feed_uranium_fraction;
+  double swu_per_kg = cyclus::toolkit::SwuRequired(1.0, assays);
+  // Initial inventory was created without a purchase cost.
+  double blended_feed_value =
+      purchased->quantity() * feed_unit_value / feed_quantity;
+  double expected_unit_cost =
+      feed_per_kg * blended_feed_value + swu_per_kg * unit_cost;
+
+  conds[0] = Cond("Commodity", "==", std::string("product"));
+  QueryResult product = sim.db().Query("Transactions", &conds);
+  ASSERT_EQ(1, product.rows.size());
+  Material::Ptr delivered = sim.GetMaterial(product.GetVal<int>("ResourceId"));
+  EXPECT_NEAR(feed_quantity / feed_per_kg, delivered->quantity(), cyclus::eps());
+  EXPECT_NEAR(expected_unit_cost, product.GetVal<double>("UnitCost"),
+              cyclus::eps());
+  EXPECT_NEAR(expected_unit_cost, product.GetVal<double>("ArcCost"),
+              cyclus::eps());
+
+  QueryResult work = sim.db().Query("Enrichments", NULL);
+  ASSERT_EQ(1, work.rows.size());
+  EXPECT_NEAR(feed_quantity, work.GetVal<double>("Natural_Uranium"),
+              cyclus::eps());
+  EXPECT_NEAR(delivered->quantity() * swu_per_kg, work.GetVal<double>("SWU"),
+              cyclus::eps());
+
+  conds[0] = Cond("Commodity", "==", std::string("tails"));
+  QueryResult tails = sim.db().Query("Transactions", &conds);
+  ASSERT_EQ(1, tails.rows.size());
+  EXPECT_DOUBLE_EQ(0.0, tails.GetVal<double>("UnitCost"));
+  EXPECT_DOUBLE_EQ(0.0, tails.GetVal<double>("ArcCost"));
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
