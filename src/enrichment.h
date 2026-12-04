@@ -50,8 +50,9 @@ class SWUConverter : public cyclus::Converter<cyclus::Material> {
 /// enrichment
 class NatUConverter : public cyclus::Converter<cyclus::Material> {
  public:
-  NatUConverter(double feed_commod, double tails) : feed_(feed_commod),
-    tails_(tails) {}
+  NatUConverter(double feed, double tails, double feed_uranium_fraction)
+      : feed_(feed), tails_(tails),
+        feed_uranium_fraction_(feed_uranium_fraction) {}
   virtual ~NatUConverter() {}
 
   virtual std::string version() { return CYCAMORE_VERSION; }
@@ -62,28 +63,23 @@ class NatUConverter : public cyclus::Converter<cyclus::Material> {
       cyclus::Arc const * a = NULL,
       cyclus::ExchangeTranslationContext<cyclus::Material>
           const * ctx = NULL) const {
-    cyclus::toolkit::Assays assays(feed_, cyclus::toolkit::UraniumAssayMass(m),
-                                   tails_);
-    cyclus::toolkit::MatQuery mq(m);
-    std::set<cyclus::Nuc> nucs;
-    nucs.insert(922350000);
-    nucs.insert(922380000);
-
-    double natu_frac = mq.mass_frac(nucs);
-    double natu_req = cyclus::toolkit::FeedQty(m->quantity(), assays);
-    return natu_req / natu_frac;
+    return RequiredFeed(m->quantity(), cyclus::toolkit::UraniumAssayMass(m));
   }
 
-  /// @returns true if Converter is a NatUConverter and feed and tails equal
+  /// Returns the total feed mass, including non-uranium material.
+  double RequiredFeed(double product_qty, double product_assay) const {
+    cyclus::toolkit::Assays assays(feed_, product_assay, tails_);
+    return cyclus::toolkit::FeedQty(product_qty, assays) / feed_uranium_fraction_;
+  }
+
   virtual bool operator==(Converter& other) const {
     NatUConverter* cast = dynamic_cast<NatUConverter*>(&other);
-    return cast != NULL &&
-    feed_ == cast->feed_ &&
-    tails_ == cast->tails_;
+    return cast != NULL && feed_ == cast->feed_ && tails_ == cast->tails_ &&
+           feed_uranium_fraction_ == cast->feed_uranium_fraction_;
   }
 
  private:
-  double feed_, tails_;
+  double feed_, tails_, feed_uranium_fraction_;
 };
 
 ///  The Enrichment facility is a simple Agent that enriches natural
@@ -97,12 +93,10 @@ class NatUConverter : public cyclus::Converter<cyclus::Material> {
 ///  The Enrichment facility requests an input commodity and associated recipe
 ///  whose quantity is its remaining inventory capacity.  All facilities
 ///  trading the same input commodity (even with different recipes) will
-///  offer materials for trade.  The Enrichment facility accepts any input
-///  materials with enrichments less than its tails assay, as long as some
-///  U235 is present, and preference increases with U235 content.  If no
-///  U235 is present in the offered material, the trade preference is set
-///  to -1 and the material is not accepted.  Any material components other
-///  other than U235 and U238 are sent directly to the tails buffer.
+///  offer materials for trade. When feed ranking is enabled, offers with
+///  no U235 are removed from the exchange and higher U235 mass fractions
+///  lower the arc cost. Any material components other than U235 and U238
+///  are sent to the tails buffer.
 ///
 ///  The Enrichment facility will bid on any request for its output commodity
 ///  up to the maximum allowed enrichment (if not specified, default is 100%)
@@ -135,12 +129,10 @@ class Enrichment
   "The Enrichment facility requests an input commodity and associated " \
   "recipe whose quantity is its remaining inventory capacity.  All " \
   "facilities trading the same input commodity (even with different " \
-  "recipes) will offer materials for trade.  The Enrichment facility " \
-  "accepts any input materials with enrichments less than its tails assay, "\
-  "as long as some U235 is present, and preference increases with U235 " \
-  "content.  If no U235 is present in the offered material, the trade " \
-  "preference is set to -1 and the material is not accepted.  Any material " \
-  "components other than U235 and U238 are sent directly to the tails buffer."\
+  "recipes) will offer materials for trade. When feed ranking is enabled, " \
+  "offers with no U235 are removed from the exchange and higher U235 mass " \
+  "fractions lower the arc cost. Material components other than U235 and " \
+  "U238 are sent to the tails buffer." \
   "\n\n"								\
   "The Enrichment facility will bid on any request for its output commodity "\
   "up to the maximum allowed enrichment (if not specified, default is 100%) "\
@@ -198,9 +190,8 @@ class Enrichment
   virtual std::set<cyclus::RequestPortfolio<cyclus::Material>::Ptr>
       GetMatlRequests();
 
-  /// @brief The Enrichment adjusts preferences for offers of
-  /// natural uranium it has received to maximize U-235 content
-  /// Any offers that have zero U-235 content are not accepted
+  /// @brief When feed ranking is enabled, lower the arc cost for offers
+  /// with more U-235 and remove offers that contain no U-235.
   virtual void AdjustMatlParams(
     cyclus::RequestBidMap<cyclus::Material>::type& rb_map);
 
@@ -228,10 +219,8 @@ class Enrichment
     cyclus::Material::Ptr> >& responses);
   // ---
 
-  ///  @brief Determines if a particular material is a valid request to respond
-  ///  to.  Valid requests must contain U235 and U238 and must have a relative
-  ///  U235-to-U238 ratio less than this facility's tails_assay().
-  ///  @return true if the above description is met by the material
+  /// A valid product request contains U-235 and U-238 and has a uranium
+  /// mass assay above the configured tails assay.
   bool ValidReq(const cyclus::Material::Ptr mat);
 
    inline void SetMaxInventorySize(double size) {
@@ -271,9 +260,6 @@ class Enrichment
   cyclus::Material::Ptr Offer_(cyclus::Material::Ptr req);
 
   cyclus::Material::Ptr Enrich_(cyclus::Material::Ptr mat, double qty);
-
-  ///  @brief calculates the feed assay based on the unenriched inventory
-  double FeedAssay();
 
   ///  @brief records and enrichment with the cyclus::Recorder
   void RecordEnrichment_(double natural_u, double swu);
@@ -315,7 +301,7 @@ class Enrichment
     "uilabel": "Tails Assay",                             \
     "uitype": "range",                               \
     "range": [0.0, 0.003],                              \
-    "doc": "tails assay from the enrichment process",       \
+    "doc": "U235 mass fraction of U235 plus U238 in enrichment tails",       \
   }
   double tails_assay;
 
@@ -334,6 +320,28 @@ class Enrichment
     "facility at the beginning of the simulation (kg) (based on recipe)"			\
   }
   double initial_tails;
+
+  #pragma cyclus var { \
+    "default": 1.0, \
+    "uilabel": "Enrichment Cost Per SWU", \
+    "doc": "Operating cost per separative work unit (SWU). The cost of SWU " \
+           "used and the value of feed consumed are allocated to the product.", \
+    "units": "Unit of Currency/SWU", \
+    "uitype": "range", \
+    "range": [0.0, CY_LARGE_DOUBLE], \
+  }
+  double unit_cost;
+
+  #pragma cyclus var { \
+    "default": 0.0, \
+    "uilabel": "Feed Unit Cost Modifier", \
+    "doc": "Cost modifier for feed requests. It affects trade selection " \
+           "without changing the carried value of purchased feed.", \
+    "units": "Unit of Currency/kg", \
+    "uitype": "range", \
+    "range": [-CY_LARGE_DOUBLE, CY_LARGE_DOUBLE], \
+  }
+  double unit_cost_mod;
 
   #pragma cyclus var {							\
     "default": CY_LARGE_DOUBLE, "tooltip": "max inventory of feed material (kg)", \
@@ -368,8 +376,8 @@ class Enrichment
     "userlevel": 10,							\
     "tooltip": "Rank Material Requests by U235 Content",		\
     "uilabel": "Prefer feed with higher U235 content", \
-    "doc": "turn on preference ordering for input material "		\
-           "so that EF chooses higher U235 content first" \
+    "doc": "Remove offers with no U235 and lower the feed arc cost by " \
+           "one currency unit per kg times the offered U235 mass fraction." \
   }
   bool order_prefs;
 
@@ -379,15 +387,16 @@ class Enrichment
     "uilabel": "SWU Capacity",                                         \
     "uitype": "range",                                                  \
     "range": [0.0, CY_LARGE_DOUBLE],                                               \
-    "doc": "separative work unit (SWU) capacity of enrichment "		\
-           "facility (kgSWU/timestep) "                                     \
+    "doc": "separative work unit (SWU) capacity of enrichment " \
+           "facility (kgSWU/timestep). Zero idles enrichment."                                     \
   }
   double swu_capacity;
 
   double current_swu_capacity;
 
+  // Feed is blended on receipt so bids and fulfillment use the same blend.
   #pragma cyclus var { 'capacity': 'max_feed_inventory' }
-  cyclus::toolkit::ResBuf<cyclus::Material> inventory;  // natural u
+  cyclus::toolkit::ResBuf<cyclus::Material> inventory;
   #pragma cyclus var {}
   cyclus::toolkit::ResBuf<cyclus::Material> tails;  // depleted u
 

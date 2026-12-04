@@ -37,6 +37,7 @@ class EnrichmentTest : public ::testing::Test {
   /// @param enr the enrichment percent, i.e. for 5 w/o, enr = 0.05
   cyclus::Material::Ptr GetReqMat(double qty, double enr);
   void DoAddMat(cyclus::Material::Ptr mat);
+  void AddTails(cyclus::Material::Ptr mat);
   cyclus::Material::Ptr DoRequest();
   cyclus::Material::Ptr DoBid(cyclus::Material::Ptr mat);
   cyclus::Material::Ptr DoOffer(cyclus::Material::Ptr mat);
