@@ -43,7 +43,8 @@ void FunctionalSource::EnterNotify() {
   if (throughput_function != "linear" && 
       throughput_function != "exponential") {
     throw cyclus::ValueError(
-      "cycamore::FunctionalSource - invalid throughput function");
+      "cycamore::FunctionalSource - invalid throughput function. Must be "
+      "'linear' or 'exponential'.");
   }
   if (throughput_function == "linear") {
     if (throughput_params.size() != 2) {
