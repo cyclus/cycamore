@@ -19,7 +19,7 @@ class Context;
 /// size.  It offers its material as a single commodity. If a composition
 /// recipe is specified, it provides that single material composition to
 /// requesters.  If unspecified, the source provides materials with the exact
-/// requested compositions.  The inventory size and throughput both default to
+/// requested compositions.  The inventory size defaults to
 /// infinite.  Supplies material results in corresponding decrease in
 /// inventory, and when the inventory size reaches zero, the source can provide
 /// no more material.
@@ -39,7 +39,7 @@ class FunctionalSource : public cyclus::Facility {
            "size.  It offers its material as a single commodity. If a composition\n" \
            "recipe is specified, it provides that single material composition to\n" \
            "requesters.  If unspecified, the source provides materials with the exact\n" \
-           "requested compositions.  The inventory size and throughput both default to\n" \
+           "requested compositions.  The inventory size defaults to\n" \
            "infinite.  Supplies material results in corresponding decrease in\n" \
            "inventory, and when the inventory size reaches zero, the source can provide\n" \
            "no more material.\n" \
@@ -129,8 +129,9 @@ class FunctionalSource : public cyclus::Facility {
     "default": [], \
     "tooltip": "variable thoughput function parameters", \
     "doc": "Parameters for variable throughput symbolic function in order." \
-           "For 'linear', slope and intercept. For 'exponential', constant," \
-           "exponent, and intercept.", \
+           "The 'linear' takes [a, b] for a function with the form " \
+           "f(t) = a*t + b, where t is time. The 'exponential' takes " \
+           "[a, b, c] for a function with the form f(t) = a*exp(b*t) + c.", \
     "uilabel": "Throughout Function Parameters", \
     "uitype": "symbolicfunctionparams", \
   }
