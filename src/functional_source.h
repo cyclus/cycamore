@@ -118,7 +118,7 @@ class FunctionalSource : public cyclus::Facility {
   double inventory_size;
 
   #pragma cyclus var { \
-    "tooltip": "symbolic throughput function", \
+    "tooltip": "type of symbolic function for throughput per time step", \
     "doc": "Symbolic function used to calculate variable throughput." \
            "Function options include 'linear' and 'exponential'.", \
     "uilabel": "Throughput Function Type", \
@@ -127,7 +127,7 @@ class FunctionalSource : public cyclus::Facility {
 
   #pragma cyclus var { \
     "default": [], \
-    "tooltip": "variable thoughput function parameters", \
+    "tooltip": "parameters for symbolic function representing throughput", \
     "doc": "Parameters for variable throughput symbolic function in order." \
            "The 'linear' takes [a, b] for a function with the form " \
            "f(t) = a*t + b, where t is time. The 'exponential' takes " \
