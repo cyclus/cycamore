@@ -39,8 +39,35 @@ void Mixer::InitInv(cyclus::Inventories& inv) {
   }
 }
 
+// The infiletodb hook reads <in_recipes> from the simulation XML here.
+// Preserve empty <val/> entries so recipes stay aligned with input streams.
+void Mixer::ReadInputRecipes(cyclus::InfileTree* tree) {
+  const int count = tree->NMatches("in_recipes/val");
+  in_recipes.assign(count, "");
+  for (int i = 0; i < count; ++i) {
+    cyclus::InfileTree* entry = tree->SubTree("in_recipes/val", i);
+    // A self-closing <val/> has no text for GetString to read.
+    if (entry->NMatches("node()") > 0) {
+      in_recipes[i] = entry->GetString(".");
+    }
+  }
+}
+
 void Mixer::EnterNotify() {
   cyclus::Facility::EnterNotify();
+
+  if (!in_recipes.empty() && in_recipes.size() != streams_.size()) {
+    std::stringstream ss;
+    ss << "prototype '" << prototype() << "': in_recipes has "
+       << in_recipes.size() << " entries, expected " << streams_.size();
+    throw cyclus::ValidationError(ss.str());
+  }
+  stream_recipes_.assign(streams_.size(), cyclus::Composition::Ptr());
+  for (std::size_t i = 0; i < in_recipes.size(); ++i) {
+    if (!in_recipes[i].empty()) {
+      stream_recipes_[i] = context()->GetRecipe(in_recipes[i]);
+    }
+  }
 
   mixing_ratios.clear();
   in_buf_sizes.clear();
@@ -146,12 +173,15 @@ Mixer::GetMatlRequests() {
   for (int i = 0; i < in_commods.size(); i++) {
     std::string name = "in_stream_" + std::to_string(i);
 
-    if (streambufs[name].space() > cyclus::eps_rsrc()) {
+    const double quantity = streambufs[name].space();
+    if (quantity > cyclus::eps_rsrc()) {
       RequestPortfolio<cyclus::Material>::Ptr port(
           new RequestPortfolio<cyclus::Material>());
 
-      cyclus::Material::Ptr m;
-      m = cyclus::NewBlankMaterial(streambufs[name].space());
+      const cyclus::Composition::Ptr& recipe = stream_recipes_[i];
+      cyclus::Material::Ptr m = recipe
+          ? cyclus::Material::CreateUntracked(quantity, recipe)
+          : cyclus::NewBlankMaterial(quantity);
 
       std::vector<cyclus::Request<cyclus::Material>*> reqs;
 

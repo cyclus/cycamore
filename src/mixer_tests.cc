@@ -96,6 +96,10 @@ class MixerTest : public ::testing::Test {
     mf_facility_->throughput = thpt;
   }
 
+  void SetInputRecipes(const std::vector<std::string>& recipes) {
+    mf_facility_->in_recipes = recipes;
+  }
+
   void SetIn_stream(t_instream streams) {
     mf_facility_->streams_ = streams;
 
@@ -318,6 +322,118 @@ TEST_F(MixerTest, Throughput) {
   EXPECT_EQ(throughput, GetOutPutBuffer()->quantity())
       << " mixing was not "
          "correctly constrained by throughput.";
+}
+
+TEST_F(MixerTest, RequestStreamRecipes) {
+  const double commodity_pref = 1.0;
+  const double equal_mixing_weight = 1.0;
+  const double first_stream_buffer_capacity = 30.0;
+  const double second_stream_buffer_capacity = 20.0;
+  const double third_stream_buffer_capacity = 10.0;
+  const double output_buffer_capacity = 50.0;
+  SetIn_stream({{{"in_c1", commodity_pref}, {"in_c1_alternative", commodity_pref}},
+                {{"in_c2", commodity_pref}},
+                {{"in_c3", commodity_pref}}},
+               {equal_mixing_weight, equal_mixing_weight, equal_mixing_weight},
+               {first_stream_buffer_capacity, second_stream_buffer_capacity,
+                third_stream_buffer_capacity});
+  const cyclus::Composition::Ptr first_recipe = c_natu();
+  const cyclus::Composition::Ptr third_recipe = c_uox();
+  tc_.get()->AddRecipe("first_recipe", first_recipe);
+  tc_.get()->AddRecipe("third_recipe", third_recipe);
+  SetInputRecipes({"first_recipe", "", "third_recipe"});
+  SetOutStream_capacity(output_buffer_capacity);
+  mf_facility_->EnterNotify();
+
+  const auto portfolios = mf_facility_->GetMatlRequests();
+  ASSERT_EQ(3, portfolios.size());
+  std::map<std::string, cyclus::Material::Ptr> targets;
+  for (const auto& port : portfolios) {
+    for (const auto* request : port->requests()) {
+      EXPECT_DOUBLE_EQ(port->qty(), request->target()->quantity());
+      targets.emplace(request->commodity(), request->target());
+    }
+  }
+
+  ASSERT_EQ(4, targets.size());
+  EXPECT_EQ(first_recipe, targets.at("in_c1")->comp());
+  EXPECT_EQ(targets.at("in_c1"), targets.at("in_c1_alternative"));
+  EXPECT_TRUE(targets.at("in_c2")->comp()->mass().empty());
+  EXPECT_EQ(third_recipe, targets.at("in_c3")->comp());
+  EXPECT_DOUBLE_EQ(first_stream_buffer_capacity, targets.at("in_c1")->quantity());
+  EXPECT_DOUBLE_EQ(second_stream_buffer_capacity, targets.at("in_c2")->quantity());
+  EXPECT_DOUBLE_EQ(third_stream_buffer_capacity, targets.at("in_c3")->quantity());
+}
+
+TEST_F(MixerTest, RejectsInputRecipeCountMismatch) {
+  SetInputRecipes({"first_recipe"});
+  EXPECT_THROW(mf_facility_->EnterNotify(), cyclus::ValidationError);
+}
+
+TEST_F(MixerTest, RejectsUnknownInputRecipe) {
+  SetInputRecipes({"missing_recipe", "", ""});
+  EXPECT_THROW(mf_facility_->EnterNotify(), cyclus::KeyError);
+}
+
+TEST(MixerTests, InputRecipesXML) {
+  const int sim_duration_timesteps = 1;
+  const double source_capacity = 1.0;
+  const std::string config = R"(
+    <in_streams>
+      <stream>
+        <info>
+          <mixing_ratio>0.5</mixing_ratio>
+          <buf_size>1</buf_size>
+        </info>
+        <commodities>
+          <item>
+            <commodity>with_recipe</commodity>
+            <pref>1</pref>
+          </item>
+        </commodities>
+      </stream>
+      <stream>
+        <info>
+          <mixing_ratio>0.5</mixing_ratio>
+          <buf_size>1</buf_size>
+        </info>
+        <commodities>
+          <item>
+            <commodity>without_recipe</commodity>
+            <pref>1</pref>
+          </item>
+        </commodities>
+      </stream>
+    </in_streams>
+    <in_recipes>
+      <val>requested_recipe</val>
+      <val/>
+    </in_recipes>
+    <out_commod>mixed</out_commod>
+  )";
+  cyclus::MockSim sim(cyclus::AgentSpec(":cycamore:Mixer"), config,
+                      sim_duration_timesteps);
+  const auto recipe = cyclus::Composition::CreateFromMass(
+      {{pyne::nucname::id("c12"), 1.0}});
+  sim.AddRecipe("requested_recipe", recipe);
+  sim.AddRecipe("source_recipe", cyclus::Composition::CreateFromMass(
+      {{pyne::nucname::id("o16"), 1.0}}));
+  sim.AddSource("with_recipe").capacity(source_capacity).Finalize();
+  sim.AddSource("without_recipe")
+      .capacity(source_capacity)
+      .recipe("source_recipe")
+      .Finalize();
+  sim.Run();
+
+  const QueryResult transactions = sim.db().Query("Transactions", NULL);
+  ASSERT_EQ(2, transactions.rows.size());
+  std::vector<cyclus::Cond> conditions = {
+      cyclus::Cond("Commodity", "==", std::string("with_recipe"))};
+  QueryResult requested = sim.db().Query("Transactions", &conditions);
+  ASSERT_EQ(1, requested.rows.size());
+  const auto delivered = sim.GetMaterial(requested.GetVal<int>("ResourceId"));
+  EXPECT_TRUE(cyclus::compmath::AlmostEq(recipe->mass(),
+                                        delivered->comp()->mass(), cyclus::eps()));
 }
 
 // multiple input streams can be correctly requested and used as

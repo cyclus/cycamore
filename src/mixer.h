@@ -67,6 +67,17 @@ class Mixer
   }
   std::vector<std::pair<std::pair<double, double>, std::map<std::string, double> > > streams_;
 
+#pragma cyclus var { \
+    "default": [], \
+    "uitype": ["oneormore", "inrecipe"], \
+    "uilabel": "Input Stream Recipes", \
+    "doc": "Optional recipe names in input stream order, one per stream. " \
+           "Omit the list to request any composition on all streams, or use " \
+           "an empty <val/> for a stream with no target composition.", \
+    "infiletodb": {"read": "  ReadInputRecipes(sub);\n"}, \
+  }
+  std::vector<std::string> in_recipes;
+
   std::vector<std::map<std::string, double> > in_commods;
   std::vector<double> in_buf_sizes;
   std::vector<double> mixing_ratios;
@@ -114,6 +125,9 @@ class Mixer
   cyclus::toolkit::MatlSellPolicy sell_policy;
 
   private:
+  void ReadInputRecipes(cyclus::InfileTree* tree);
+  std::vector<cyclus::Composition::Ptr> stream_recipes_;
+
   // Code Injection:
   #include "toolkit/position.cycpp.h"
   
