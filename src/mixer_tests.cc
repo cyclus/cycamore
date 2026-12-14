@@ -1,5 +1,6 @@
 #include "mixer.h"
 
+#include <limits>
 #include <sstream>
 
 #include "agent_tests.h"
@@ -184,18 +185,16 @@ class MixerTest : public ::testing::Test {
 };
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-// Checking that ratios correctly default to 1/N.
-TEST_F(MixerTest, StreamDefaultRatio) {
-  SetOutStream_capacity(50);
-  SetThroughput(cyclus::CY_LARGE_DOUBLE);
+TEST_F(MixerTest, EqualStreamRatios) {
+  const std::vector<double> equal_weights = {1.0, 1.0, 1.0};
+  SetStream_ratio(equal_weights);
   mf_facility_->EnterNotify();
 
-  double ext_val = 1.0 / 3.0;
-  std::vector<double> strm_ratio_ = GetStream_ratio();
-
-  //
-  for (int i = 0; i < in_coms.size(); i++) {
-    EXPECT_DOUBLE_EQ(ext_val, strm_ratio_[i]);
+  const auto fractions = GetStream_ratio();
+  ASSERT_EQ(equal_weights.size(), fractions.size());
+  const double equal_share = 1.0 / equal_weights.size();
+  for (double fraction : fractions) {
+    EXPECT_DOUBLE_EQ(equal_share, fraction);
   }
 }
 
@@ -237,6 +236,24 @@ TEST_F(MixerTest, StreamRatio) {
 
   EXPECT_DOUBLE_EQ(sum, 1) << "Ratios normalized incorrectly: want 1, got "
                            << sum;
+}
+
+TEST_F(MixerTest, RejectsZeroStreamRatios) {
+  SetStream_ratio({1.0, 0.0, 1.0});
+  EXPECT_THROW(mf_facility_->EnterNotify(), cyclus::ValidationError);
+
+  SetStream_ratio({0.0, 0.0, 0.0});
+  EXPECT_THROW(mf_facility_->EnterNotify(), cyclus::ValidationError);
+}
+
+TEST_F(MixerTest, RejectsNegativeAndNonfiniteStreamRatios) {
+  const double invalid_ratios[] = {
+      -1.0, std::numeric_limits<double>::infinity(),
+      std::numeric_limits<double>::quiet_NaN()};
+  for (double ratio : invalid_ratios) {
+    SetStream_ratio({1.0, ratio, 1.0});
+    EXPECT_THROW(mf_facility_->EnterNotify(), cyclus::ValidationError);
+  }
 }
 
 // Check the correct mixing cyclus::Composition

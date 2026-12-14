@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include <sstream>
 
 #include "mixer.h"
@@ -58,6 +60,16 @@ void Mixer::ReadInputRecipes(cyclus::InfileTree* tree) {
 }
 
 void Mixer::EnterNotify() {
+  double frac_sum = 0.0;
+  for (const auto& stream : streams_) {
+    const double ratio = stream.first.first;
+    if (!std::isfinite(ratio) || ratio <= 0.0) {
+      throw cyclus::ValidationError(InformErrorMsg(
+          "Every stream mixing ratio must be finite and greater than zero."));
+    }
+    frac_sum += ratio;
+  }
+
   cyclus::Facility::EnterNotify();
 
   if (!in_recipes.empty() && in_recipes.size() != streams_.size()) {
@@ -79,7 +91,14 @@ void Mixer::EnterNotify() {
 
   // initialisation internal variable
   for (int i = 0; i < streams_.size(); i++) {
-    mixing_ratios.push_back(streams_[i].first.first);
+    // Positive weights can normalize to zero if the sum overflows or the
+    // division underflows.
+    const double fraction = streams_[i].first.first / frac_sum;
+    if (fraction == 0.0) {
+      throw cyclus::ValidationError(InformErrorMsg(
+          "Stream mixing ratios must normalize to positive fractions."));
+    }
+    mixing_ratios.push_back(fraction);
     in_buf_sizes.push_back(streams_[i].first.second);
 
     std::string name = "in_stream_" + std::to_string(i);
@@ -92,33 +111,11 @@ void Mixer::EnterNotify() {
     InitializePosition();
   }
 
-  // ratio normalisation
-  if (mixing_ratios.size() != in_commods.size()) {
+  if (frac_sum != 1.0) {
     std::stringstream ss;
-    ss << "prototype '" << prototype() << "' has " << mixing_ratios.size()
-       << " commodity fraction values, expected " << in_commods.size();
-    throw cyclus::ValidationError(ss.str());
-
-  } else {
-    double frac_sum = 0.0;
-    for (int i = 0; i < mixing_ratios.size(); i++) frac_sum += mixing_ratios[i];
-
-    if (frac_sum != 1.0) {
-      std::stringstream ss;
-      ss << "prototype '" << prototype() << "': the sum of mixing fractions is "
-                                            "not 1, renormalization will be "
-                                            "done.";
-      cyclus::Warn<cyclus::VALUE_WARNING>(ss.str());
-    }
-    if (frac_sum != 0) {
-      for (int i = 0; i < mixing_ratios.size(); i++) {
-        mixing_ratios[i] *= 1.0 / frac_sum;
-      }
-    } else {
-      for (int i = 0; i < mixing_ratios.size(); i++) {
-        mixing_ratios[i] = 1.0 / (mixing_ratios.size());
-      }
-    }
+    ss << "prototype '" << prototype() << "': mixing ratios sum to "
+       << frac_sum << " and were normalized to sum to 1.";
+    cyclus::Warn<cyclus::VALUE_WARNING>(ss.str());
   }
 
   sell_policy.Init(this, &output, "output")

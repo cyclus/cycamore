@@ -63,7 +63,8 @@ class Mixer
     "alias": ["in_streams", [ "stream", [ "info", "mixing_ratio", "buf_size"], [ "commodities", "commodity", "unit_cost_mod"]]], \
     "uitype": ["oneormore", [ "pair", ["pair", "double", "double"], ["oneormore", "incommodity", "double"]]], \
     "uilabel": "Input Streams", \
-    "doc": "Each stream has its own buffer and mixing ratio. Any listed " \
+    "doc": "Each stream has its own buffer and a finite, positive mixing " \
+           "ratio. Use equal positive ratios for equal shares. Any listed " \
            "commodity can supply that stream, and they share its buffer " \
            "capacity. Each commodity's unit_cost_mod is added to the " \
            "supplier's unit cost for trade selection. Use zero for no " \
