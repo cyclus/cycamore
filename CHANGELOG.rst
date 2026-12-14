@@ -6,6 +6,7 @@ Since last release
 ======================
 
 **Added:**
+* Added DRE 2.0 support and recipe requests to Mixer (#717)
 * Added tests for Conversion Facility (#658)
 * Added Conversion Facility (#657)
 * Replaced manual matl_buy/sell_policy code in storage with code injection (#639)
