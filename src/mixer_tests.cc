@@ -7,7 +7,6 @@
 #include "cyclus.h"
 #include "equality_helpers.h"
 #include "facility_tests.h"
-#include "test_agents/test_facility.h"
 
 #include <gtest/gtest.h>
 
@@ -58,6 +57,8 @@ class MixerTest : public ::testing::Test {
   Mixer* mf_facility_;
 
   virtual void SetUp() {
+    // Direct Mixer calls record time series through the Python hooks.
+    cyclus::PyStart();
     mf_facility_ = new Mixer(tc_.get());
 
     std::vector<std::map<std::string, double> > in_commods;
@@ -83,7 +84,10 @@ class MixerTest : public ::testing::Test {
 
     SetOutStream_comds("out_com");
   }
-  virtual void TearDown() { delete mf_facility_; }
+  virtual void TearDown() {
+    delete mf_facility_;
+    cyclus::PyStop();
+  }
 
   std::vector<std::map<std::string, double> > in_coms;
   std::vector<double> in_frac;
@@ -513,29 +517,41 @@ TEST(MixerTests, MultipleFissStreams) {
   EXPECT_EQ(1, qr.rows.size());
 }
 
-// Prefer the lower-cost feed, then price one shipment from both mixed batches.
+// Use two equal-price suppliers to verify that Mixer's request modifier can
+// decide which feed it buys. Deliver a smaller, higher-priced lot on a later
+// timestep to create a second batch with a different carried value. Delay the
+// sink until both batches accumulate so the shipment price has to account for
+// the mass and value of both batches plus the mixing cost. With just one batch,
+// pricing the whole shipment from the oldest batch would also pass.
 TEST(MixerTests, CompleteMixingProcess) {
-  const std::string higher_cost_commodity = "backup_feed";
-  const std::string lower_cost_commodity = "preferred_feed";
-  const std::string second_stream_commodity = "second_feed";
-  const std::string output_commodity = "mixedstream";
-  const double lower_unit_cost_mod = -3.0;
-  const double premium_feed_unit_cost = 3.0;
+  // Mixer settings and the quantities it will produce.
+  const double preferred_feed_modifier = -3.0;
   const double mixing_unit_cost = 4.0;
   const double stream_mixing_ratio = 0.5;
   const double first_batch_quantity = 4.0;
   const double second_batch_quantity = 2.0;
   const double stream_buffer_capacity =
       first_batch_quantity * stream_mixing_ratio;
+
+  // Source commodities, price, and deployment timing.
+  const std::string backup_commodity = "backup_feed";
+  const std::string preferred_commodity = "preferred_feed";
+  const std::string second_stream_commodity = "second_feed";
+  const double premium_feed_unit_cost = 3.0;
   const double premium_feed_quantity =
       second_batch_quantity * stream_mixing_ratio;
-  const double shipment_quantity = first_batch_quantity + second_batch_quantity;
   const int first_feed_timestep = 0;
   const int premium_feed_timestep = 1;
+  const int feed_source_lifetime_timesteps = 1;
+
+  // The sink buys the accumulated output in one shipment.
+  const std::string output_commodity = "mixedstream";
+  const double shipment_quantity = first_batch_quantity + second_batch_quantity;
   const int shipment_timestep = 2;
   const int sim_duration_timesteps = shipment_timestep + 1;
-  const int initial_sources_lifetime = 1;
 
+  // Only the first stream has competing commodities. Both streams contribute
+  // half of each batch.
   std::ostringstream config;
   config << "<in_streams>"
         "<stream>"
@@ -545,12 +561,12 @@ TEST(MixerTests, CompleteMixingProcess) {
           "</info>"
           "<commodities>"
             "<item>"
-              "<commodity>" << higher_cost_commodity << "</commodity>"
+              "<commodity>" << backup_commodity << "</commodity>"
               "<unit_cost_mod>0</unit_cost_mod>"
             "</item>"
             "<item>"
-              "<commodity>" << lower_cost_commodity << "</commodity>"
-              "<unit_cost_mod>" << lower_unit_cost_mod << "</unit_cost_mod>"
+              "<commodity>" << preferred_commodity << "</commodity>"
+              "<unit_cost_mod>" << preferred_feed_modifier << "</unit_cost_mod>"
             "</item>"
           "</commodities>"
         "</stream>"
@@ -573,78 +589,84 @@ TEST(MixerTests, CompleteMixingProcess) {
       "<unit_cost>" << mixing_unit_cost << "</unit_cost>";
   cyclus::MockSim sim(cyclus::AgentSpec(":cycamore:Mixer"), config.str(),
                       sim_duration_timesteps);
-  const auto first_stream_recipe = c_natu();
-  sim.AddRecipe("first_stream_recipe", first_stream_recipe);
+  sim.AddRecipe("first_stream_recipe", c_natu());
   sim.AddRecipe("second_stream_recipe", c_uox());
 
-  sim.AddSource(higher_cost_commodity)
+  // The first two suppliers compete at the same price, so the modifier
+  // determines which one fills the first stream.
+  sim.AddSource(backup_commodity)
       .recipe("first_stream_recipe")
       .capacity(stream_buffer_capacity)
-      .lifetime(initial_sources_lifetime)
+      .lifetime(feed_source_lifetime_timesteps)
       .Finalize();
-  sim.AddSource(lower_cost_commodity)
+  sim.AddSource(preferred_commodity)
       .recipe("first_stream_recipe")
       .capacity(stream_buffer_capacity)
-      .lifetime(initial_sources_lifetime)
+      .lifetime(feed_source_lifetime_timesteps)
       .Finalize();
+
+  // Replace both initial suppliers with a smaller, higher-priced supply on
+  // the preferred commodity for the second batch.
+  sim.AddSource(preferred_commodity)
+      .recipe("first_stream_recipe")
+      .capacity(premium_feed_quantity)
+      .unit_cost(premium_feed_unit_cost)
+      .start(premium_feed_timestep)
+      .lifetime(feed_source_lifetime_timesteps)
+      .Finalize();
+
+  // Supply the second stream at the default price throughout the simulation.
   sim.AddSource(second_stream_commodity)
       .recipe("second_stream_recipe")
       .capacity(stream_buffer_capacity)
       .Finalize();
 
-  // MockSim's sources use the default bid cost. Offer one finite lot at a
-  // higher cost on the preferred commodity for the second batch.
-  cyclus::Agent* premium_source = new TestFacility(sim.context());
-  premium_source->spec(":test:PremiumFeedSource");
-  premium_source->Build(nullptr);
-  cyclus::toolkit::ResBuf<cyclus::Material> premium_stock;
-  premium_stock.Push(cyclus::Material::Create(
-      premium_source, premium_feed_quantity, first_stream_recipe));
-  cyclus::toolkit::MatlSellPolicy premium_sell_policy;
-  premium_sell_policy.Init(premium_source, &premium_stock, "premium_feed")
-      .Set(lower_cost_commodity)
-      .SetUnitCost(premium_feed_unit_cost)
-      .Start();
-
+  // Keep both batches in inventory until the sink arrives.
   sim.AddSink(output_commodity).start(shipment_timestep).Finalize();
   const int mixer_id = sim.Run();
 
-  std::vector<cyclus::Cond> incoming_conditions = {
-      cyclus::Cond("ReceiverId", "==", mixer_id),
-      cyclus::Cond("Time", "==", first_feed_timestep),
-      cyclus::Cond("Commodity", "==", lower_cost_commodity)};
-  QueryResult incoming = sim.db().Query("Transactions", &incoming_conditions);
+  const auto feed_trades = [&sim, mixer_id](
+      const std::string& commodity, int timestep) {
+    std::vector<cyclus::Cond> conditions = {
+        cyclus::Cond("ReceiverId", "==", mixer_id),
+        cyclus::Cond("Commodity", "==", commodity),
+        cyclus::Cond("Time", "==", timestep)};
+    return sim.db().Query("Transactions", &conditions);
+  };
+
+  // The modifier lowers the arc cost while the supplier's price stays at the
+  // default. The preferred supplier fills the stream and the backup sells none.
+  QueryResult incoming = feed_trades(preferred_commodity, first_feed_timestep);
   ASSERT_EQ(1, incoming.rows.size());
   EXPECT_DOUBLE_EQ(cyclus::kDefaultUnitCost, incoming.GetVal<double>("UnitCost"));
-  EXPECT_DOUBLE_EQ(lower_unit_cost_mod, incoming.GetVal<double>("UnitCostMod"));
-  EXPECT_DOUBLE_EQ(cyclus::kDefaultUnitCost + lower_unit_cost_mod,
+  EXPECT_DOUBLE_EQ(preferred_feed_modifier,
+                   incoming.GetVal<double>("UnitCostMod"));
+  EXPECT_DOUBLE_EQ(cyclus::kDefaultUnitCost + preferred_feed_modifier,
                    incoming.GetVal<double>("ArcCost"));
   const auto feed = sim.GetMaterial(incoming.GetVal<int>("ResourceId"));
   EXPECT_DOUBLE_EQ(stream_buffer_capacity, feed->quantity());
+  EXPECT_TRUE(feed_trades(backup_commodity, first_feed_timestep).rows.empty());
 
-  incoming_conditions.back() =
-      cyclus::Cond("Commodity", "==", higher_cost_commodity);
-  EXPECT_TRUE(sim.db().Query("Transactions", &incoming_conditions).rows.empty());
-
-  std::vector<cyclus::Cond> premium_conditions = {
-      cyclus::Cond("ReceiverId", "==", mixer_id),
-      cyclus::Cond("SenderId", "==", premium_source->id())};
+  // Verify the second batch's smaller purchase at the higher supplier price.
   QueryResult premium_trade =
-      sim.db().Query("Transactions", &premium_conditions);
+      feed_trades(preferred_commodity, premium_feed_timestep);
   ASSERT_EQ(1, premium_trade.rows.size());
-  EXPECT_EQ(premium_feed_timestep, premium_trade.GetVal<int>("Time"));
   EXPECT_DOUBLE_EQ(premium_feed_unit_cost,
                    premium_trade.GetVal<double>("UnitCost"));
   const auto premium_feed =
       sim.GetMaterial(premium_trade.GetVal<int>("ResourceId"));
   EXPECT_DOUBLE_EQ(premium_feed_quantity, premium_feed->quantity());
 
+  // Both batches should leave in one sale, after the sink arrives.
   std::vector<cyclus::Cond> outgoing_conditions = {
       cyclus::Cond("SenderId", "==", mixer_id),
       cyclus::Cond("Commodity", "==", output_commodity)};
   QueryResult outgoing = sim.db().Query("Transactions", &outgoing_conditions);
   ASSERT_EQ(1, outgoing.rows.size());
   EXPECT_EQ(shipment_timestep, outgoing.GetVal<int>("Time"));
+
+  // Weight the default and premium feed prices by their shares of the shipment,
+  // then add the mixing cost per kg. The modifier affects trade selection only.
   const double default_feed_quantity =
       shipment_quantity - premium_feed_quantity;
   const double total_feed_value =
