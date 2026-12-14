@@ -60,10 +60,14 @@ class Mixer
 
  protected:
 #pragma cyclus var { \
-    "alias": ["in_streams", [ "stream", [ "info", "mixing_ratio", "buf_size"], [ "commodities", "commodity", "pref"]]], \
+    "alias": ["in_streams", [ "stream", [ "info", "mixing_ratio", "buf_size"], [ "commodities", "commodity", "unit_cost_mod"]]], \
     "uitype": ["oneormore", [ "pair", ["pair", "double", "double"], ["oneormore", "incommodity", "double"]]], \
-    "uilabel": "", \
-    "doc": "", \
+    "uilabel": "Input Streams", \
+    "doc": "Each stream has its own buffer and mixing ratio. Any listed " \
+           "commodity can supply that stream, and they share its buffer " \
+           "capacity. Each commodity's unit_cost_mod is added to the " \
+           "supplier's unit cost for trade selection. Use zero for no " \
+           "adjustment.", \
   }
   std::vector<std::pair<std::pair<double, double>, std::map<std::string, double> > > streams_;
 
@@ -93,9 +97,21 @@ class Mixer
   std::string out_commod;
 
 #pragma cyclus var { \
+    "default": 1.0, \
+    "uilabel": "Mixing Cost Per Unit", \
+    "doc": "Operating cost per kg of mixed material, added to the " \
+           "mass-weighted carried value of the output when bidding. " \
+           "Must be finite and non-negative.", \
+    "units": "Unit of Currency/kg", \
+    "uitype": "range", \
+    "range": [0.0, CY_LARGE_DOUBLE], \
+  }
+  double unit_cost;
+
+#pragma cyclus var { \
     "doc" : "Maximum amount of mixed material that can be stored." \
             " If full, the facility halts operation until space becomes" \
-            " available.", \
+            " available. Mixed batches are combined in this buffer.", \
     "uilabel": "Maximum Leftover Inventory", \
     "default": CY_LARGE_DOUBLE, \
     "uitype": "range", \

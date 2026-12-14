@@ -6,6 +6,10 @@ namespace cycamore {
 
 Mixer::Mixer(cyclus::Context* ctx)
     : cyclus::Facility(ctx),
+      unit_cost(cyclus::kDefaultUnitCost),
+      // Keep the sell policy's quoted value and composition representative of
+      // any quantity withdrawn from accumulated output.
+      output(true),
       throughput(0) {
   cyclus::Warn<cyclus::EXPERIMENTAL_WARNING>(
       "the Mixer archetype is experimental");
@@ -117,7 +121,10 @@ void Mixer::EnterNotify() {
     }
   }
 
-  sell_policy.Init(this, &output, "output").Set(out_commod).Start();
+  sell_policy.Init(this, &output, "output")
+      .Set(out_commod)
+      .SetUnitCost(unit_cost)
+      .Start();
 }
 
 void Mixer::Tick() {
@@ -155,16 +162,13 @@ std::set<cyclus::RequestPortfolio<cyclus::Material>::Ptr>
 Mixer::GetMatlRequests() {
   using cyclus::RequestPortfolio;
 
-  for (int i = 0; i < mixing_ratios.size(); i++)
-  {
-    std::string name = "in_stream_" + std::to_string(i);
-    std::map<std::string, double>::iterator it;
-    std::map<std::string, double>::iterator max_it = in_commods[i].begin();
-    double prev_pref = 0;
-    for (it = in_commods[i].begin(); it != in_commods[i].end(); it++)
-    {
-      cyclus::toolkit::RecordTimeSeries<double>("demand" + it->first, this,
-                                                streambufs[name].space());
+  // Report each stream's free space on every commodity that can fill it.
+  for (std::size_t i = 0; i < in_commods.size(); ++i) {
+    const std::string name = "in_stream_" + std::to_string(i);
+    const double space = streambufs[name].space();
+    for (const auto& commodity : in_commods[i]) {
+      cyclus::toolkit::RecordTimeSeries<double>("demand" + commodity.first,
+                                               this, space);
     }
   }
 
@@ -185,11 +189,9 @@ Mixer::GetMatlRequests() {
 
       std::vector<cyclus::Request<cyclus::Material>*> reqs;
 
-      std::map<std::string, double>::iterator it;
-      for (it = in_commods[i].begin() ; it != in_commods[i].end(); it++) {
-        std::string commod = it->first;
-        double pref = it->second;
-        reqs.push_back(port->AddRequest(m, this, commod , pref, false));
+      for (const auto& commodity : in_commods[i]) {
+        reqs.push_back(port->AddRequest(m, this, commodity.first,
+                                        commodity.second));
         req_inventories_[reqs.back()] = name;
       }
       port->AddMutualReqs(reqs);

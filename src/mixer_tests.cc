@@ -1,10 +1,13 @@
 #include "mixer.h"
 
+#include <sstream>
+
 #include "agent_tests.h"
 #include "context.h"
 #include "cyclus.h"
 #include "equality_helpers.h"
 #include "facility_tests.h"
+#include "test_agents/test_facility.h"
 
 #include <gtest/gtest.h>
 
@@ -60,17 +63,17 @@ class MixerTest : public ::testing::Test {
     std::vector<std::map<std::string, double> > in_commods;
     {
       std::map<std::string, double> in_com;
-      in_com.insert(std::pair<std::string, double>("in_c1", 1));
+      in_com.insert({"in_c1", cyclus::kDefaultUnitCostMod});
       in_commods.push_back(in_com);
     }
     {
       std::map<std::string, double> in_com;
-      in_com.insert(std::pair<std::string, double>("in_c2", 1));
+      in_com.insert({"in_c2", cyclus::kDefaultUnitCostMod});
       in_commods.push_back(in_com);
     }
     {
       std::map<std::string, double> in_com;
-      in_com.insert(std::pair<std::string, double>("in_c3", 1));
+      in_com.insert({"in_c3", cyclus::kDefaultUnitCostMod});
       in_commods.push_back(in_com);
     }
 
@@ -325,15 +328,15 @@ TEST_F(MixerTest, Throughput) {
 }
 
 TEST_F(MixerTest, RequestStreamRecipes) {
-  const double commodity_pref = 1.0;
+  const double unit_cost_mod = cyclus::kDefaultUnitCostMod;
   const double equal_mixing_weight = 1.0;
   const double first_stream_buffer_capacity = 30.0;
   const double second_stream_buffer_capacity = 20.0;
   const double third_stream_buffer_capacity = 10.0;
   const double output_buffer_capacity = 50.0;
-  SetIn_stream({{{"in_c1", commodity_pref}, {"in_c1_alternative", commodity_pref}},
-                {{"in_c2", commodity_pref}},
-                {{"in_c3", commodity_pref}}},
+  SetIn_stream({{{"in_c1", unit_cost_mod}, {"in_c1_alternative", unit_cost_mod}},
+                {{"in_c2", unit_cost_mod}},
+                {{"in_c3", unit_cost_mod}}},
                {equal_mixing_weight, equal_mixing_weight, equal_mixing_weight},
                {first_stream_buffer_capacity, second_stream_buffer_capacity,
                 third_stream_buffer_capacity});
@@ -388,7 +391,7 @@ TEST(MixerTests, InputRecipesXML) {
         <commodities>
           <item>
             <commodity>with_recipe</commodity>
-            <pref>1</pref>
+            <unit_cost_mod>0</unit_cost_mod>
           </item>
         </commodities>
       </stream>
@@ -400,7 +403,7 @@ TEST(MixerTests, InputRecipesXML) {
         <commodities>
           <item>
             <commodity>without_recipe</commodity>
-            <pref>1</pref>
+            <unit_cost_mod>0</unit_cost_mod>
           </item>
         </commodities>
       </stream>
@@ -449,7 +452,7 @@ TEST(MixerTests, MultipleFissStreams) {
           "<commodities>"
             "<item>"
               "<commodity>stream1</commodity>"
-              "<pref>1</pref>"
+              "<unit_cost_mod>0</unit_cost_mod>"
             "</item>"
           "</commodities>"
         "</stream>"
@@ -461,7 +464,7 @@ TEST(MixerTests, MultipleFissStreams) {
           "<commodities>"
             "<item>"
               "<commodity>stream2</commodity>"
-              "<pref>1</pref>"
+              "<unit_cost_mod>0</unit_cost_mod>"
             "</item>"
           "</commodities>"
         "</stream>"
@@ -473,7 +476,7 @@ TEST(MixerTests, MultipleFissStreams) {
           "<commodities>"
             "<item>"
               "<commodity>stream3</commodity>"
-              "<pref>1</pref>"
+              "<unit_cost_mod>0</unit_cost_mod>"
             "</item>"
           "</commodities>"
         "</stream>"
@@ -510,71 +513,152 @@ TEST(MixerTests, MultipleFissStreams) {
   EXPECT_EQ(1, qr.rows.size());
 }
 
-// multiple input streams can be correctly requested and used as
-//  material inventory.
+// Prefer the lower-cost feed, then price one shipment from both mixed batches.
 TEST(MixerTests, CompleteMixingProcess) {
-  std::string config =
-      "<in_streams>"
+  const std::string higher_cost_commodity = "backup_feed";
+  const std::string lower_cost_commodity = "preferred_feed";
+  const std::string second_stream_commodity = "second_feed";
+  const std::string output_commodity = "mixedstream";
+  const double lower_unit_cost_mod = -3.0;
+  const double premium_feed_unit_cost = 3.0;
+  const double mixing_unit_cost = 4.0;
+  const double stream_mixing_ratio = 0.5;
+  const double first_batch_quantity = 4.0;
+  const double second_batch_quantity = 2.0;
+  const double stream_buffer_capacity =
+      first_batch_quantity * stream_mixing_ratio;
+  const double premium_feed_quantity =
+      second_batch_quantity * stream_mixing_ratio;
+  const double shipment_quantity = first_batch_quantity + second_batch_quantity;
+  const int first_feed_timestep = 0;
+  const int premium_feed_timestep = 1;
+  const int shipment_timestep = 2;
+  const int sim_duration_timesteps = shipment_timestep + 1;
+  const int initial_sources_lifetime = 1;
+
+  std::ostringstream config;
+  config << "<in_streams>"
         "<stream>"
           "<info>"
-            "<mixing_ratio>0.8</mixing_ratio>"
-            "<buf_size>2.5</buf_size>"
+            "<mixing_ratio>" << stream_mixing_ratio << "</mixing_ratio>"
+            "<buf_size>" << stream_buffer_capacity << "</buf_size>"
           "</info>"
           "<commodities>"
             "<item>"
-              "<commodity>stream1</commodity>"
-              "<pref>1</pref>"
+              "<commodity>" << higher_cost_commodity << "</commodity>"
+              "<unit_cost_mod>0</unit_cost_mod>"
+            "</item>"
+            "<item>"
+              "<commodity>" << lower_cost_commodity << "</commodity>"
+              "<unit_cost_mod>" << lower_unit_cost_mod << "</unit_cost_mod>"
             "</item>"
           "</commodities>"
         "</stream>"
         "<stream>"
           "<info>"
-            "<mixing_ratio>0.15</mixing_ratio>"
-            "<buf_size>3</buf_size>"
+            "<mixing_ratio>" << stream_mixing_ratio << "</mixing_ratio>"
+            "<buf_size>" << stream_buffer_capacity << "</buf_size>"
           "</info>"
           "<commodities>"
             "<item>"
-              "<commodity>stream2</commodity>"
-              "<pref>1</pref>"
-            "</item>"
-          "</commodities>"
-        "</stream>"
-        "<stream>"
-          "<info>"
-            "<mixing_ratio>0.05</mixing_ratio>"
-            "<buf_size>5</buf_size>"
-          "</info>"
-          "<commodities>"
-            "<item>"
-              "<commodity>stream3</commodity>"
-              "<pref>1</pref>"
+              "<commodity>" << second_stream_commodity << "</commodity>"
+              "<unit_cost_mod>0</unit_cost_mod>"
             "</item>"
           "</commodities>"
         "</stream>"
       "</in_streams>"
-      "<out_commod>mixedstream</out_commod>"
-      "<outputbuf_size>10</outputbuf_size>"
-      "<throughput>1</throughput>";
-  int simdur = 2;
-  cyclus::MockSim sim(cyclus::AgentSpec(":cycamore:Mixer"), config, simdur);
-  sim.AddSource("stream1").recipe("unatstream").capacity(1).Finalize();
-  sim.AddSource("stream2").recipe("uoxstream").capacity(1).Finalize();
-  sim.AddSource("stream3").recipe("pustream").capacity(1).Finalize();
-  sim.AddRecipe("unatstream", c_natu());
-  sim.AddRecipe("uoxstream", c_pustream());
-  sim.AddRecipe("pustream", c_uox());
+      "<out_commod>" << output_commodity << "</out_commod>"
+      "<out_buf_size>" << shipment_quantity << "</out_buf_size>"
+      "<throughput>" << first_batch_quantity << "</throughput>"
+      "<unit_cost>" << mixing_unit_cost << "</unit_cost>";
+  cyclus::MockSim sim(cyclus::AgentSpec(":cycamore:Mixer"), config.str(),
+                      sim_duration_timesteps);
+  const auto first_stream_recipe = c_natu();
+  sim.AddRecipe("first_stream_recipe", first_stream_recipe);
+  sim.AddRecipe("second_stream_recipe", c_uox());
 
-  sim.AddSink("mixedstream").capacity(10).Finalize();
-  int id = sim.Run();
+  sim.AddSource(higher_cost_commodity)
+      .recipe("first_stream_recipe")
+      .capacity(stream_buffer_capacity)
+      .lifetime(initial_sources_lifetime)
+      .Finalize();
+  sim.AddSource(lower_cost_commodity)
+      .recipe("first_stream_recipe")
+      .capacity(stream_buffer_capacity)
+      .lifetime(initial_sources_lifetime)
+      .Finalize();
+  sim.AddSource(second_stream_commodity)
+      .recipe("second_stream_recipe")
+      .capacity(stream_buffer_capacity)
+      .Finalize();
 
-  // Checking that all input stream get one transaction each.
-  std::vector<cyclus::Cond> conds;
-  conds.push_back(cyclus::Cond("Commodity", "==", std::string("mixedstream")));
-  QueryResult qr = sim.db().Query("Transactions", &conds);
-  EXPECT_EQ(1, qr.rows.size());
+  // MockSim's sources use the default bid cost. Offer one finite lot at a
+  // higher cost on the preferred commodity for the second batch.
+  cyclus::Agent* premium_source = new TestFacility(sim.context());
+  premium_source->spec(":test:PremiumFeedSource");
+  premium_source->Build(nullptr);
+  cyclus::toolkit::ResBuf<cyclus::Material> premium_stock;
+  premium_stock.Push(cyclus::Material::Create(
+      premium_source, premium_feed_quantity, first_stream_recipe));
+  cyclus::toolkit::MatlSellPolicy premium_sell_policy;
+  premium_sell_policy.Init(premium_source, &premium_stock, "premium_feed")
+      .Set(lower_cost_commodity)
+      .SetUnitCost(premium_feed_unit_cost)
+      .Start();
 
-  cyclus::Material::Ptr m = sim.GetMaterial(qr.GetVal<int>("ResourceId"));
-  EXPECT_DOUBLE_EQ(1., m->quantity());
+  sim.AddSink(output_commodity).start(shipment_timestep).Finalize();
+  const int mixer_id = sim.Run();
+
+  std::vector<cyclus::Cond> incoming_conditions = {
+      cyclus::Cond("ReceiverId", "==", mixer_id),
+      cyclus::Cond("Time", "==", first_feed_timestep),
+      cyclus::Cond("Commodity", "==", lower_cost_commodity)};
+  QueryResult incoming = sim.db().Query("Transactions", &incoming_conditions);
+  ASSERT_EQ(1, incoming.rows.size());
+  EXPECT_DOUBLE_EQ(cyclus::kDefaultUnitCost, incoming.GetVal<double>("UnitCost"));
+  EXPECT_DOUBLE_EQ(lower_unit_cost_mod, incoming.GetVal<double>("UnitCostMod"));
+  EXPECT_DOUBLE_EQ(cyclus::kDefaultUnitCost + lower_unit_cost_mod,
+                   incoming.GetVal<double>("ArcCost"));
+  const auto feed = sim.GetMaterial(incoming.GetVal<int>("ResourceId"));
+  EXPECT_DOUBLE_EQ(stream_buffer_capacity, feed->quantity());
+
+  incoming_conditions.back() =
+      cyclus::Cond("Commodity", "==", higher_cost_commodity);
+  EXPECT_TRUE(sim.db().Query("Transactions", &incoming_conditions).rows.empty());
+
+  std::vector<cyclus::Cond> premium_conditions = {
+      cyclus::Cond("ReceiverId", "==", mixer_id),
+      cyclus::Cond("SenderId", "==", premium_source->id())};
+  QueryResult premium_trade =
+      sim.db().Query("Transactions", &premium_conditions);
+  ASSERT_EQ(1, premium_trade.rows.size());
+  EXPECT_EQ(premium_feed_timestep, premium_trade.GetVal<int>("Time"));
+  EXPECT_DOUBLE_EQ(premium_feed_unit_cost,
+                   premium_trade.GetVal<double>("UnitCost"));
+  const auto premium_feed =
+      sim.GetMaterial(premium_trade.GetVal<int>("ResourceId"));
+  EXPECT_DOUBLE_EQ(premium_feed_quantity, premium_feed->quantity());
+
+  std::vector<cyclus::Cond> outgoing_conditions = {
+      cyclus::Cond("SenderId", "==", mixer_id),
+      cyclus::Cond("Commodity", "==", output_commodity)};
+  QueryResult outgoing = sim.db().Query("Transactions", &outgoing_conditions);
+  ASSERT_EQ(1, outgoing.rows.size());
+  EXPECT_EQ(shipment_timestep, outgoing.GetVal<int>("Time"));
+  const double default_feed_quantity =
+      shipment_quantity - premium_feed_quantity;
+  const double total_feed_value =
+      default_feed_quantity * cyclus::kDefaultUnitCost +
+      premium_feed_quantity * premium_feed_unit_cost;
+  const double expected_output_unit_cost =
+      total_feed_value / shipment_quantity + mixing_unit_cost;
+  EXPECT_DOUBLE_EQ(expected_output_unit_cost,
+                   outgoing.GetVal<double>("UnitCost"));
+  EXPECT_DOUBLE_EQ(cyclus::kDefaultUnitCostMod,
+                   outgoing.GetVal<double>("UnitCostMod"));
+  EXPECT_DOUBLE_EQ(expected_output_unit_cost, outgoing.GetVal<double>("ArcCost"));
+  const auto mixed = sim.GetMaterial(outgoing.GetVal<int>("ResourceId"));
+  EXPECT_DOUBLE_EQ(shipment_quantity, mixed->quantity());
 }
 
 TEST(MixerTests, PositionInitialize) {
@@ -588,7 +672,7 @@ TEST(MixerTests, PositionInitialize) {
           "<commodities>"
             "<item>"
               "<commodity>stream1</commodity>"
-              "<pref>1</pref>"
+              "<unit_cost_mod>0</unit_cost_mod>"
             "</item>"
           "</commodities>"
         "</stream>"
@@ -600,7 +684,7 @@ TEST(MixerTests, PositionInitialize) {
           "<commodities>"
             "<item>"
               "<commodity>stream2</commodity>"
-              "<pref>1</pref>"
+              "<unit_cost_mod>0</unit_cost_mod>"
             "</item>"
           "</commodities>"
         "</stream>"
@@ -612,7 +696,7 @@ TEST(MixerTests, PositionInitialize) {
           "<commodities>"
             "<item>"
               "<commodity>stream3</commodity>"
-              "<pref>1</pref>"
+              "<unit_cost_mod>0</unit_cost_mod>"
             "</item>"
           "</commodities>"
         "</stream>"
