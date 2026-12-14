@@ -60,12 +60,28 @@ class Mixer
 
  protected:
 #pragma cyclus var { \
-    "alias": ["in_streams", [ "stream", [ "info", "mixing_ratio", "buf_size"], [ "commodities", "commodity", "pref"]]], \
+    "alias": ["in_streams", [ "stream", [ "info", "mixing_ratio", "buf_size"], [ "commodities", "commodity", "unit_cost_mod"]]], \
     "uitype": ["oneormore", [ "pair", ["pair", "double", "double"], ["oneormore", "incommodity", "double"]]], \
-    "uilabel": "", \
-    "doc": "", \
+    "uilabel": "Input Streams", \
+    "doc": "Each stream has its own buffer and a finite, positive mixing " \
+           "ratio. Use equal positive ratios for equal shares. Any listed " \
+           "commodity can supply that stream, and they share its buffer " \
+           "capacity. Each commodity's unit_cost_mod is added to the " \
+           "supplier's unit cost for trade selection. Use zero for no " \
+           "adjustment.", \
   }
   std::vector<std::pair<std::pair<double, double>, std::map<std::string, double> > > streams_;
+
+#pragma cyclus var { \
+    "default": [], \
+    "uitype": ["oneormore", "inrecipe"], \
+    "uilabel": "Input Stream Recipes", \
+    "doc": "Optional recipe names in input stream order, one per stream. " \
+           "Omit the list to request any composition on all streams, or use " \
+           "an empty <val/> for a stream with no target composition.", \
+    "infiletodb": {"read": "  ReadInputRecipes(sub);\n"}, \
+  }
+  std::vector<std::string> in_recipes;
 
   std::vector<std::map<std::string, double> > in_commods;
   std::vector<double> in_buf_sizes;
@@ -82,9 +98,21 @@ class Mixer
   std::string out_commod;
 
 #pragma cyclus var { \
+    "default": 1.0, \
+    "uilabel": "Mixing Cost Per Unit", \
+    "doc": "Operating cost per kg of mixed material, added to the " \
+           "mass-weighted carried value of the output when bidding. " \
+           "Must be finite and non-negative.", \
+    "units": "Unit of Currency/kg", \
+    "uitype": "range", \
+    "range": [0.0, CY_LARGE_DOUBLE], \
+  }
+  double unit_cost;
+
+#pragma cyclus var { \
     "doc" : "Maximum amount of mixed material that can be stored." \
             " If full, the facility halts operation until space becomes" \
-            " available.", \
+            " available. Mixed batches are combined in this buffer.", \
     "uilabel": "Maximum Leftover Inventory", \
     "default": CY_LARGE_DOUBLE, \
     "uitype": "range", \
@@ -114,6 +142,9 @@ class Mixer
   cyclus::toolkit::MatlSellPolicy sell_policy;
 
   private:
+  void ReadInputRecipes(cyclus::InfileTree* tree);
+  std::vector<cyclus::Composition::Ptr> stream_recipes_;
+
   // Code Injection:
   #include "toolkit/position.cycpp.h"
   
