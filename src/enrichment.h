@@ -314,7 +314,7 @@ class Enrichment
     "default": 0.003, "tooltip": "tails assay",				\
     "uilabel": "Tails Assay",                             \
     "uitype": "range",                               \
-    "range": [0.0, 0.003],                              \
+    "range": [CY_NEAR_ZERO, 1.0 - CY_NEAR_ZERO],          \
     "doc": "tails assay from the enrichment process",       \
   }
   double tails_assay;

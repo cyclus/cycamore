@@ -4,6 +4,8 @@
 #include "cyclus.h"
 #include "cycamore_version.h"
 
+#pragma cyclus exec from cyclus.system import CY_LARGE_DOUBLE, CY_LARGE_INT, CY_NEAR_ZERO
+
 namespace cycamore {
 
 /// Reactor is a simple, general reactor based on static compositional
@@ -281,7 +283,7 @@ class Reactor : public cyclus::Facility,
     "doc": "Mass (kg) of a single assembly.", \
     "uilabel": "Assembly Mass", \
     "uitype": "range", \
-    "range": [1.0, 1e5], \
+    "range": [CY_NEAR_ZERO, CY_LARGE_DOUBLE], \
     "units": "kg", \
   }
   double assem_size;
@@ -299,7 +301,7 @@ class Reactor : public cyclus::Facility,
     "default": 3, \
     "uilabel": "Number of Assemblies in Core", \
     "uitype": "range", \
-    "range": [1,3], \
+    "range": [1, CY_LARGE_INT], \
     "doc": "Number of assemblies that constitute a full core.", \
   }
   int n_assem_core;
@@ -308,7 +310,7 @@ class Reactor : public cyclus::Facility,
     "default": 0, \
     "uilabel": "Minimum Fresh Fuel Inventory", \
     "uitype": "range", \
-    "range": [0,3], \
+    "range": [0, CY_LARGE_INT], \
     "units": "assemblies", \
     "doc": "Number of fresh fuel assemblies to keep on-hand if possible.", \
   }
@@ -410,7 +412,7 @@ class Reactor : public cyclus::Facility,
            "normally.", \
     "uilabel": "Nominal Reactor Power", \
     "uitype": "range", \
-    "range": [0.0, 2000.00],  \
+    "range": [0.0, CY_LARGE_DOUBLE], \
     "units": "MWe", \
   }
   double power_cap;
