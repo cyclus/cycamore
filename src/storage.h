@@ -163,7 +163,7 @@ class Storage
                       "units":"time steps",\
                       "uilabel":"Residence Time", \
                       "uitype": "range", \
-                      "range": [0, 12000]}
+                      "range": [0, CY_LARGE_INT]}
   int residence_time;
 
   #pragma cyclus var {"default": CY_LARGE_DOUBLE,\

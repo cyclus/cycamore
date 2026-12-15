@@ -1,5 +1,7 @@
 #include "reactor.h"
 
+#include <cstdint>
+
 using cyclus::Material;
 using cyclus::toolkit::MatVec;
 using cyclus::KeyError;
@@ -227,20 +229,31 @@ std::set<cyclus::RequestPortfolio<Material>::Ptr> Reactor::GetMatlRequests() {
   std::set<RequestPortfolio<Material>::Ptr> ports;
   Material::Ptr m;
 
-  // second min expression reduces assembles to amount needed until
-  // retirement if it is near.
-  int n_assem_order = n_assem_core - core.count() + n_assem_fresh - fresh.count();
+  // Core and fresh inventory targets can each reach the maximum int.
+  const std::int64_t core_shortfall =
+      static_cast<std::int64_t>(n_assem_core) - core.count();
+  std::int64_t n_assem_order = core_shortfall + n_assem_fresh - fresh.count();
 
   if (exit_time() != -1) {
+    const std::int64_t cycle_duration =
+        static_cast<std::int64_t>(cycle_time) + refuel_time;
+    if (cycle_duration <= 0) {
+      throw ValueError(
+          "Reactor cycle and refueling time must sum to a positive duration");
+    }
     // the +1 accounts for the fact that the reactor is alive and gets to
     // operate during its exit_time time step.
-    int t_left = exit_time() - context()->time() + 1;
-    int t_left_cycle = cycle_time + refuel_time - cycle_step;
-    double n_cycles_left = static_cast<double>(t_left - t_left_cycle) /
-                         static_cast<double>(cycle_time + refuel_time);
-    n_cycles_left = ceil(n_cycles_left);
-    int n_need = std::max(0.0, n_cycles_left * n_assem_batch - n_assem_fresh + n_assem_core - core.count());
-    n_assem_order = std::min(n_assem_order, n_need);
+    const int t_left = exit_time() - context()->time() + 1;
+    const std::int64_t future_cycle_time = t_left - (cycle_duration - cycle_step);
+    // Round up to whole cycles. Integer division already rounds toward zero
+    // when the remaining time is negative.
+    const std::int64_t n_cycles_left =
+        future_cycle_time / cycle_duration +
+        (future_cycle_time % cycle_duration > 0);
+    const std::int64_t assemblies_needed =
+        n_cycles_left * n_assem_batch - n_assem_fresh + core_shortfall;
+    n_assem_order =
+        std::min(n_assem_order, std::max(std::int64_t{0}, assemblies_needed));
   }
 
   if (n_assem_order == 0) {
@@ -249,7 +262,7 @@ std::set<cyclus::RequestPortfolio<Material>::Ptr> Reactor::GetMatlRequests() {
     return ports;
   }
 
-  for (int i = 0; i < n_assem_order; i++) {
+  for (std::int64_t i = 0; i < n_assem_order; i++) {
     RequestPortfolio<Material>::Ptr port(new RequestPortfolio<Material>());
     std::vector<Request<Material>*> mreqs;
     for (int j = 0; j < fuel_incommods.size(); j++) {
@@ -471,7 +484,9 @@ void Reactor::LoadInitial(std::vector<std::string>& initial_recipes,
                      std::vector<int>& initial_amts, 
                      cyclus::toolkit::ResBuf<cyclus::Material>& buffer) {
   int idx = 0;
-  int avail = int(buffer.space()/assem_size);
+  // The mass-to-count conversion can round up at the maximum assembly count.
+  int avail = static_cast<int>(std::min(buffer.space() / assem_size,
+                                        static_cast<double>(cyclus::CY_LARGE_INT)));
   while (idx < initial_recipes.size() && avail > 0) {
     int n_init_assems = std::min(initial_amts[idx], avail);
     if (n_init_assems < initial_amts[idx]) {

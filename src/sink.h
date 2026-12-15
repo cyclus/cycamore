@@ -183,13 +183,10 @@ class Sink
                       "tooltip": "fraction of available space to determine the mean", \
                       "uilabel": "Random Size Mean", \
                       "uitype": "range", \
-                      "range": [0.0, CY_LARGE_DOUBLE], \
+                      "range": [0.0, 1.0], \
                       "doc": "When a normal distribution is used to determine the " \
                              "size of the request, this is the fraction of available " \
-                             "space to use as the mean. Default 1.0. Note " \
-                             "that values significantly above 1 without a " \
-                             "correspondingly large std dev may result in " \
-                             "inefficient use of the random number generator."}
+                             "space to use as the mean. Default 1.0."}
   double random_size_mean;
 
   // random size std dev (as a fraction of available space)
@@ -197,7 +194,7 @@ class Sink
                       "tooltip": "fraction of available space to determine the std dev", \
                       "uilabel": "Random Size Std Dev", \
                       "uitype": "range", \
-                      "range": [0.0, CY_LARGE_DOUBLE], \
+                      "range": [CY_NEAR_ZERO, 1.0], \
                       "doc": "When a normal distribution is used to determine the " \
                              "size of the request, this is the fraction of available " \
                              "space to use as the standard deviation. Default 0.1"}
@@ -213,10 +210,11 @@ class Sink
                       "doc": "type of random behavior to use. Default None, " \
                       "other options are, 'UniformInt', and 'NormalInt'. " \
                       "When using 'UniformInt', also set "\
-                      "'random_frequency_min' and 'random_frequency_max'. " \
+                      "'random_frequency_min' and 'random_frequency_max' " \
+                      "with the minimum at most the maximum. " \
                       "For 'NormalInt', set 'random_frequency_mean' and " \
-                      "'random_fequency_stddev', min and max values are " \
-                      "optional. "}
+                      "'random_frequency_stddev'. The minimum must be below the " \
+                      "maximum, and the mean should be within that interval."}
   std::string random_frequency_type;
 
   // random frequency mean 
@@ -224,7 +222,7 @@ class Sink
                       "tooltip": "mean of the random frequency", \
                       "uilabel": "Random Frequency Mean", \
                       "uitype": "range", \
-                      "range": [0.0, CY_LARGE_DOUBLE], \
+                      "range": [0.0, CY_LARGE_INT], \
                       "doc": "When a normal distribution is used to determine the " \
                              "frequency of the request, this is the mean. Default 1"}
   double random_frequency_mean;
@@ -234,7 +232,7 @@ class Sink
                       "tooltip": "std dev of the random frequency", \
                       "uilabel": "Random Frequency Std Dev", \
                       "uitype": "range", \
-                      "range": [0.0, CY_LARGE_DOUBLE], \
+                      "range": [CY_NEAR_ZERO, CY_LARGE_INT], \
                       "doc": "When a normal distribution is used to determine the " \
                              "frequency of the request, this is the standard deviation. Default 1"}
   double random_frequency_stddev;
