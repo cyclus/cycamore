@@ -40,6 +40,7 @@ Since last release
 * Support Boost>=1.86.0 (#637)
 * Support Boost 1.89 and newer by making the ``system`` component of Boost optional in CMake (#710)
 * Update conributing guide to match current practice (#662)
+* Reactor raises an error when the per-fuel input lists differ in length (#504)
 
 **Removed:**
 * Removed inheritance of toolkit position by Cycamore agents (#692)

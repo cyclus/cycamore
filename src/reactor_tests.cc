@@ -794,6 +794,37 @@ TEST(ReactorTests, PositionInitialize2) {
   EXPECT_EQ(qr.GetVal<double>("Longitude"), 30.0);
 }
 
+// tests that per-fuel lists of unequal length are rejected with an error
+TEST(ReactorTests, FuelListLengthMismatch) {
+  std::string one = "<val>uox</val>";
+  std::string two = "<val>uox</val><val>mox</val>";
+  std::string tags[] = {"fuel_inrecipes", "fuel_outrecipes", "fuel_outcommods",
+                        "fuel_prefs"};
+  for (int i = 0; i < 4; ++i) {
+    std::string config;
+    std::string names[] = {"fuel_incommods", "fuel_inrecipes",
+                           "fuel_outrecipes", "fuel_outcommods", "fuel_prefs"};
+    for (int j = 0; j < 5; ++j) {
+      bool shorter = names[j] == tags[i];
+      std::string vals = shorter ? one : two;
+      if (names[j] == "fuel_prefs") {
+        vals = shorter ? "<val>1</val>" : "<val>1</val><val>1</val>";
+      }
+      config += "<" + names[j] + ">" + vals + "</" + names[j] + ">";
+    }
+    config +=
+        "<cycle_time>1</cycle_time><refuel_time>0</refuel_time>"
+        "<assem_size>1</assem_size><n_assem_core>2</n_assem_core>"
+        "<n_assem_batch>1</n_assem_batch>";
+
+    cyclus::MockSim sim(cyclus::AgentSpec(":cycamore:Reactor"), config, 3);
+    sim.AddSource("mox").Finalize();
+    sim.AddRecipe("uox", c_uox());
+    sim.AddRecipe("mox", c_mox());
+    EXPECT_THROW(sim.Run(), cyclus::ValueError) << "short " << tags[i];
+  }
+}
+
 TEST(ReactorTests, ByProduct) {
   std::string config =
      "  <fuel_inrecipes>  <val>uox</val>      </fuel_inrecipes>  "
