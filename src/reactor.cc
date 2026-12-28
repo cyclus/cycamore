@@ -68,7 +68,7 @@ void Reactor::EnterNotify() {
   // If the user ommitted fuel_prefs, we set it to zeros for each fuel
   // type.  Without this segfaults could occur - yuck.
   if (fuel_prefs.size() == 0) {
-    for (int i = 0; i < fuel_outcommods.size(); i++) {
+    for (int i = 0; i < fuel_incommods.size(); i++) {
       fuel_prefs.push_back(cyclus::kDefaultPref);
     }
   }
@@ -79,8 +79,28 @@ void Reactor::EnterNotify() {
   }
 
   // input consistency checking:
-  int n = recipe_change_times.size();
   std::stringstream ss;
+
+  // the per-fuel lists are parallel to fuel_incommods
+  int n = fuel_incommods.size();
+  if (fuel_inrecipes.size() != n) {
+    ss << "prototype '" << prototype() << "' has " << fuel_inrecipes.size()
+       << " fuel_inrecipes vals, expected " << n << "\n";
+  }
+  if (fuel_outrecipes.size() != n) {
+    ss << "prototype '" << prototype() << "' has " << fuel_outrecipes.size()
+       << " fuel_outrecipes vals, expected " << n << "\n";
+  }
+  if (fuel_outcommods.size() != n) {
+    ss << "prototype '" << prototype() << "' has " << fuel_outcommods.size()
+       << " fuel_outcommods vals, expected " << n << "\n";
+  }
+  if (fuel_prefs.size() != n) {
+    ss << "prototype '" << prototype() << "' has " << fuel_prefs.size()
+       << " fuel_prefs vals, expected " << n << "\n";
+  }
+
+  n = recipe_change_times.size();
   if (recipe_change_commods.size() != n) {
     ss << "prototype '" << prototype() << "' has "
        << recipe_change_commods.size()
